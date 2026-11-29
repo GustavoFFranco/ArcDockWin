@@ -66,6 +66,7 @@ enum Opt {
     ThemeIcons,
     Padding,
     Gap,
+    BarGap,
     Margin,
     Magnify,
     MagnifySize,
@@ -187,6 +188,7 @@ fn px_slider(o: Opt) -> Option<(f32, f32, fn() -> f32, fn(f32))> {
         Opt::Radius => (0.0, 40.0, config::dock_radius, config::set_dock_radius),
         Opt::Opacity => (0.0, 100.0, config::dock_opacity, config::set_dock_opacity),
         Opt::Padding => (2.0, 24.0, config::dock_padding, config::set_dock_padding),
+        Opt::BarGap => (0.0, 24.0, config::bar_gap, config::set_bar_gap),
         Opt::Gap => (0.0, 24.0, config::icon_gap, config::set_icon_gap),
         Opt::Margin => (0.0, 32.0, config::dock_margin, config::set_dock_margin),
         _ => return None,
@@ -243,7 +245,9 @@ fn slide(o: Opt, v: f32, reload: bool) {
         }
         _ => false,
     };
-    if changed || reload {
+    if o == Opt::BarGap {
+        if changed { crate::topbar::peripherals_changed(); }
+    } else if changed || reload {
         crate::apply_settings(reload);
     }
 }
@@ -317,7 +321,7 @@ fn toggle(o: Opt) {
                 crate::update::check_now();
             }
         }
-        Opt::IconSize | Opt::MagnifySize | Opt::Radius | Opt::Opacity | Opt::Padding | Opt::Gap | Opt::Margin => {}
+        Opt::IconSize | Opt::MagnifySize | Opt::Radius | Opt::Opacity | Opt::Padding | Opt::Gap | Opt::BarGap | Opt::Margin => {}
     }
 }
 
@@ -483,7 +487,7 @@ fn blocks(page: usize) -> Vec<Block> {
                     slider(Opt::Radius, "Arredondamento dos cantos"),
                     slider(Opt::Opacity, "Opacidade do fundo"),
                     slider(Opt::Padding, "Espaço entre os ícones e a borda"),
-                    slider(Opt::Gap, "Espaço entre os ícones"),
+                    slider(Opt::Gap, "Espaço entre os ícones do dock"),
                     slider(Opt::Margin, "Distância da borda da tela"),
                     Row::Toggle(Opt::ThemeIcons, "Ícones em preto e branco", config::theme_icons()),
                 ]),
@@ -523,6 +527,7 @@ fn blocks(page: usize) -> Vec<Block> {
             vec![
                 Block::Card(vec![
                     Row::ToggleSub(Opt::TopbarEnabled, "Mostrar barra superior", "Desligar economiza memória e CPU", true),
+                    Row::Slider(Opt::BarGap, "Espaço entre os ícones da barra", value(Opt::BarGap), slider_label(Opt::BarGap), true),
                     Row::Toggle(Opt::AllMonitors, "Mostrar em todos os monitores", config::bar_all_monitors()),
                     Row::Choice("Estilo da barra", [
                         ("Atual", Act::BarStyle(false)), ("Translúcido", Act::BarStyle(true)),

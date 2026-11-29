@@ -110,7 +110,7 @@ const WALL_REFRESH: Duration = Duration::from_secs(5);
 const HEIGHT: f32 = 24.0;
 const PAD: f32 = 6.0;
 const GLYPH_W: f32 = 16.0;
-const TRAY_PAD: f32 = 4.0;
+
 
 thread_local! {
     /// Uma barra por monitor; a primeira é a do monitor principal.
@@ -581,7 +581,7 @@ impl Bar {
             Module::Tray if !self.tray.is_empty() => {
                 let mut x = self.glyph_item(&mut items, 0.0, Kind::Overflow, &[(panel::glyph::CHEVRON_DOWN, 0.8)]);
                 for (i, e) in self.tray.iter().enumerate().filter(|(_, e)| e.visible) {
-                    let r = x + e.icon.original().width() as f32 + 2.0 * TRAY_PAD * s;
+                    let r = x + e.icon.original().width() as f32 + 2.0 * config::bar_gap() * s;
                     items.push(Item { kind: Kind::Tray(i), l: x, r, text: Vec::new() });
                     x = r;
                 }
@@ -668,10 +668,11 @@ impl Bar {
                 let gw = GLYPH_W * s;
                 let mut x = 0.0;
                 for d in peripherals::devices().into_iter().filter(|d| d.category == category) {
+                    if !items.is_empty() { x += config::bar_gap() * s; }
                     let icon = config::peripheral_icon(d.address).unwrap_or(category);
                     let mut tx = x + pad + gw + 2.0 * s;
                     let mut text = Vec::new();
-                    let value = d.percent.map_or_else(|| if d.is_usb() { "USB".into() } else { "–".into() }, |p| format!("{p}%"));
+                    let value = d.percent.map_or_else(|| if d.is_usb() { "USB".into() } else { "–".into() }, |p| if d.cached_battery() { format!("~{p}%") } else { format!("{p}%") });
                     if let Some(t) = self.text_layout(&value.encode_utf16().collect::<Vec<_>>(), &self.text_fmt, 200.0) {
                         let w = Self::text_width(&t);
                         text.push((t, tx, 1.0));
@@ -717,7 +718,7 @@ impl Bar {
     /// (`shown`, módulos ligados) não mudam: com espaço de volta, tudo reaparece.
     fn relayout(&mut self) {
         let s = self.scale;
-        let (margin, gap) = (6.0 * s, 4.0 * s);
+        let (margin, gap) = (6.0 * s, config::bar_gap() * s);
         let width = self.pixmap.width() as f32;
         for e in &mut self.tray {
             e.visible = e.shown;
@@ -737,7 +738,7 @@ impl Bar {
         while excess > 0.0 {
             if let Some(e) = self.tray.iter_mut().rev().find(|e| e.visible).filter(|_| tray_zone.is_some()) {
                 e.visible = false;
-                excess -= e.icon.original().width() as f32 + 2.0 * TRAY_PAD * s;
+                excess -= e.icon.original().width() as f32 + 2.0 * config::bar_gap() * s;
                 collapsed = true;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::ActiveApp) {
                 excess -= mod_w(&mods.remove(i).2) + gap;

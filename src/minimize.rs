@@ -250,7 +250,7 @@ pub fn capture(hwnd: HWND) {
         return;
     }
     unsafe {
-        if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+        if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsHungAppWindow(hwnd).as_bool() {
             return;
         }
         let Some(shot) = snapshot(hwnd) else { return };
@@ -397,7 +397,16 @@ fn build(shot: Shot, target: RECT) -> Option<Anim> {
     let (dc, dib, bits) = unsafe { new_dib(w, h) }?;
     let genie = crate::animcfg::effect() == crate::animcfg::Effect::Genie;
     let anim = Anim { shot, target, genie, start: Instant::now(), running: false, origin, w, h, dc, dib, bits };
-    anim.render(0.0);
+    // O primeiro quadro tem exatamente os pixels da captura. Copiar as linhas
+    // evita reamostrar a janela inteira enquanto o clique ainda está em curso.
+    let dst = unsafe { std::slice::from_raw_parts_mut(anim.bits, w * h) };
+    dst.fill(0);
+    let x = (r.left - origin.x) as usize;
+    let y = (r.top - origin.y) as usize;
+    for (row, src) in anim.shot.px.chunks_exact(anim.shot.w).enumerate() {
+        let begin = (y + row) * w + x;
+        dst[begin..begin + src.len()].copy_from_slice(src);
+    }
     anim.present();
     // O primeiro quadro em movimento já fica pronto no buffer: com a janela grande ele é o
     // mais caro e atrasaria o segundo. O ULW acima já copiou o quadro 0.
@@ -469,29 +478,29 @@ impl Anim {
     }
 
     /// Desenha o quadro `t` (0..1) no buffer. Janela grande: as linhas se dividem entre threads
-    /// (intercaladas, porque as de baixo dão mais trabalho no começo do gênio).
+    /// em blocos contíguos, incluindo a thread que apresenta os quadros.
     fn render(&self, t: f32) {
         let (w, h) = (self.w, self.h);
         let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h) };
         let (geo, px, sw, sh) = (self.geo(), &self.shot.px[..], self.shot.w, self.shot.h);
-        let draw = |rows: Vec<(usize, &mut [u32])>| {
-            for (y, out) in rows {
-                geo.draw_row(t, y, out, px, sw, sh);
+        let draw = |start: usize, rows: &mut [u32]| {
+            for (offset, out) in rows.chunks_exact_mut(w).enumerate() {
+                geo.draw_row(t, start + offset, out, px, sw, sh);
             }
         };
         let n = if w * h < 300_000 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(4)) };
-        let mut parts: Vec<Vec<(usize, &mut [u32])>> = (0..n).map(|_| Vec::with_capacity(h / n + 1)).collect();
-        for (y, out) in dst.chunks_exact_mut(w).enumerate() {
-            parts[y % n].push((y, out));
-        }
         if n == 1 {
-            parts.into_iter().for_each(draw);
+            draw(0, dst);
         } else {
-            let draw = &draw;
-            std::thread::scope(|sc| {
-                for part in parts {
-                    sc.spawn(move || draw(part));
+            let rows = h.div_ceil(n);
+            std::thread::scope(|scope| {
+                let mut blocks = dst.chunks_mut(rows * w);
+                let first = blocks.next().unwrap();
+                for (i, block) in blocks.enumerate() {
+                    let draw = &draw;
+                    scope.spawn(move || draw((i + 1) * rows, block));
                 }
+                draw(0, first);
             });
         }
     }

@@ -24,6 +24,7 @@ const SQLITE_TRANSIENT: isize = -1;
 #[link(name = "winsqlite3")]
 unsafe extern "system" {
     fn sqlite3_open(filename: *const c_char, db: *mut *mut sqlite3) -> c_int;
+    fn sqlite3_open_v2(filename: *const c_char, db: *mut *mut sqlite3, flags: c_int, vfs: *const c_char) -> c_int;
     fn sqlite3_close(db: *mut sqlite3) -> c_int;
     fn sqlite3_exec(
         db: *mut sqlite3,
@@ -102,6 +103,18 @@ fn run(db: *mut sqlite3, sql: &CStr, args: &[&str]) -> Option<Option<String>> {
         sqlite3_finalize(stmt);
         Some(out)
     }
+}
+
+/// Uma leitura do banco do G HUB. Abrir em modo somente leitura também evita
+/// criar um arquivo quando o programa não está instalado.
+pub fn ghub_settings() -> Option<String> {
+    let path = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("LGHUB/settings.db");
+    let path = CString::new(path.to_str()?).ok()?;
+    let mut raw = std::ptr::null_mut();
+    let status = unsafe { sqlite3_open_v2(path.as_ptr(), &mut raw, 1, std::ptr::null()) };
+    let db = Db(raw);
+    if status != SQLITE_OK { return None; }
+    run(db.0, c"SELECT file FROM data WHERE length(file) <= 16777216 ORDER BY _id DESC LIMIT 1", &[]).flatten()
 }
 
 /// Cor guardada para o app, se houver.

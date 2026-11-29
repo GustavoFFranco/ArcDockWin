@@ -86,6 +86,47 @@ impl Icon {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct GHub {
+    percent: Option<u8>,
+    sampled_at: Option<String>,
+    dpi: Option<u64>,
+    shift: Option<u64>,
+    rate: Option<u64>,
+    levels: Vec<u64>,
+}
+
+impl GHub {
+    fn read() -> Option<Self> {
+        let data = crate::colordb::ghub_settings()?;
+        let root: serde_json::Value = serde_json::from_str(&data).ok()?;
+        let known = root["devices/known"]["knownList"].as_array()?;
+        let mut mice = known.iter().filter(|d| d["type"] == "MOUSE");
+        if mice.next()?["baseModelId"] != "pro_x_wireless_mouse" || mice.next().is_some() {
+            return None;
+        }
+        let battery = &root["battery/proxwirelessmouse/percentage"];
+        let last_profile = root["profiles/auto_switching/s_last_used_profile"].as_str();
+        let settings = (|| {
+            let profile_id = last_profile?;
+            let profile = root["profiles"]["profiles"].as_array()?.iter().find(|p| p["id"] == profile_id)?;
+            let assignment = profile["assignments"].as_array()?.iter().find(|a| a["slotId"] == "proxwirelessmouse_mouse_settings")?;
+            let card_id = assignment["cardId"].as_str()?;
+            let card = root["cards"]["cards"].as_array()?.iter().find(|c| c["id"] == card_id)?;
+            Some(&card["mouseSettings"])
+        })().unwrap_or(&serde_json::Value::Null);
+        let dpi = &settings["dpiTable"];
+        Some(Self {
+            percent: battery["percentage"].as_u64().filter(|p| *p <= 100).map(|p| p as u8),
+            sampled_at: battery["time"].as_str().map(|s| s.replace('T', " ").trim_end_matches('Z').to_owned()),
+            dpi: dpi["activeDpi"].as_u64(),
+            shift: dpi["shiftDpi"].as_u64(),
+            rate: settings["reportRate"]["value"].as_u64(),
+            levels: dpi["levels"].as_array().into_iter().flatten().filter_map(|n| n.as_u64()).collect(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub address: u64,
     pub category: Icon,
@@ -94,9 +135,14 @@ pub struct Device {
     le: bool,
     pub percent: Option<u8>,
     pub charging: Option<bool>,
+    ghub: Option<GHub>,
 }
 
 impl Device {
+    pub fn cached_battery(&self) -> bool {
+        self.ghub.is_some()
+    }
+
     pub fn is_usb(&self) -> bool {
         !self.classic && !self.le
     }
@@ -173,7 +219,7 @@ fn load_connected(show_mouse: bool) -> Vec<Device> {
         let name = d.Name().or_else(|_| info.Name()).map(|n| n.to_string()).unwrap_or_default();
         let (glyph, _) = bluetooth::classic_glyph(d.ClassOfDevice().and_then(|c| c.RawValue()).unwrap_or(0));
         devices.insert(address, Device {
-            address, category: Icon::from_glyph(glyph), name, classic: true, le: false, percent: None, charging: None,
+            address, category: Icon::from_glyph(glyph), name, classic: true, le: false, percent: None, charging: None, ghub: None,
         });
     }
     let mut le_devices = Vec::new();
@@ -187,7 +233,7 @@ fn load_connected(show_mouse: bool) -> Vec<Device> {
         let category = Icon::from_glyph(bluetooth::le_glyph(d.Appearance().and_then(|a| a.RawValue()).unwrap_or(0)));
         let name = d.Name().or_else(|_| info.Name()).map(|n| n.to_string()).unwrap_or_default();
         let device = devices.entry(address).or_insert_with(|| Device {
-            address, category, name: name.clone(), classic: false, le: true, percent: None, charging: None,
+            address, category, name: name.clone(), classic: false, le: true, percent: None, charging: None, ghub: None,
         });
         device.le = true;
         if device.name.is_empty() {
@@ -210,11 +256,23 @@ fn load_connected(show_mouse: bool) -> Vec<Device> {
         }
     }
     if show_mouse {
+        let mut receivers = Vec::new();
         visit_nodes(w!("USB"), |id, node| {
             if let Some(mouse) = usb_mouse(id, node) {
+                if id.to_ascii_uppercase().starts_with(r"USB\VID_046D&PID_C547&MI_00\") {
+                    receivers.push(mouse.address);
+                }
                 devices.insert(mouse.address, mouse);
             }
         });
+        if let [address] = receivers.as_slice()
+            && let Some(mouse) = devices.get_mut(address)
+            && let Some(data) = GHub::read()
+        {
+            mouse.name = "Logitech G PRO X SUPERLIGHT".into();
+            mouse.percent = data.percent;
+            mouse.ghub = Some(data);
+        }
     }
     for (address, d) in le_devices {
         if let Some(device) = devices.get_mut(&address) {
@@ -298,7 +356,7 @@ fn usb_mouse(id: &str, node: u32) -> Option<Device> {
         .filter(|s| !s.is_empty()).unwrap_or_else(|| "Mouse USB".into());
     Some(Device {
         address: key | (1 << 63), category: Icon::Mouse, name, classic: false, le: false,
-        percent: None, charging: None,
+        percent: None, charging: None, ghub: None,
     })
 }
 
@@ -426,6 +484,11 @@ pub fn draw_icon(icon: Icon, size: u32, [r, g, b, a]: [u8; 4]) -> Option<Pixmap>
     Some(pm)
 }
 
+fn ghub_exe() -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(std::env::var_os("ProgramFiles")?).join("LGHUB/lghub.exe");
+    path.is_file().then_some(path)
+}
+
 pub struct DevicePanel {
     device: Device,
     choosing: bool,
@@ -459,13 +522,30 @@ impl PanelContent for DevicePanel {
                 glyph: 0xE850,
                 label: "Bateria do dispositivo".into(),
                 value: battery,
-                detail: Some(charge.into()),
+                detail: Some(match &d.ghub {
+                    Some(g) => g.sampled_at.as_ref().map(|s| format!("G HUB · {s} UTC")).unwrap_or_else(|| "Última leitura do G HUB".into()),
+                    None => charge.into(),
+                }),
                 frac: d.percent.map(|p| f32::from(p) / 100.0),
                 level: 0,
             },
-            Widget::Separator,
-            Widget::Row { id: 1, glyph: None, text: "Trocar ícone".into(), sub: None, selected: false },
         ];
+        if let Some(g) = &d.ghub {
+            widgets.push(Widget::Text("Último perfil usado no G HUB".into()));
+            if let Some(dpi) = g.dpi { widgets.push(Widget::Text(format!("Sensibilidade: {dpi} DPI"))); }
+            if let Some(rate) = g.rate { widgets.push(Widget::Text(format!("Taxa de comunicação: {rate} Hz"))); }
+            if !g.levels.is_empty() {
+                let levels = g.levels.iter().map(u64::to_string).collect::<Vec<_>>().join(" · ");
+                widgets.push(Widget::Text(format!("Níveis de DPI: {levels}")));
+            }
+            if let Some(shift) = g.shift { widgets.push(Widget::Text(format!("DPI Shift: {shift}"))); }
+            if ghub_exe().is_some() {
+                widgets.push(Widget::Row { id: 2, glyph: None, text: "Abrir Logitech G HUB".into(), sub: None, selected: false });
+            }
+        }
+        widgets.extend([Widget::Separator,
+            Widget::Row { id: 1, glyph: None, text: "Trocar ícone".into(), sub: None, selected: false },
+        ]);
         if self.choosing {
             let selected = config::peripheral_icon(d.address);
             for (i, icon) in std::iter::once(None).chain(Icon::ALL.into_iter().map(Some)).enumerate() {
@@ -483,6 +563,11 @@ impl PanelContent for DevicePanel {
 
     fn event(&mut self, event: Event) -> bool {
         match event {
+            Event::Click(2) => {
+                if let Some(path) = ghub_exe() {
+                    let _ = std::process::Command::new(path).spawn();
+                }
+            }
             Event::Click(1) => self.choosing = !self.choosing,
             Event::Click(id @ 10..=14) => {
                 config::set_peripheral_icon(self.device.address, id.checked_sub(11).and_then(|i| Icon::ALL.get(i as usize)).copied());

@@ -1790,12 +1790,15 @@ fn main() -> windows::core::Result<()> {
         let mut msg = MSG::default();
         'pump: loop {
             if docks_animating() || minimize::busy() {
+                // Dê tempo ao próximo quadro mesmo com eventos contínuos de movimento.
+                let batch = std::time::Instant::now();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     if msg.message == WM_QUIT {
                         break 'pump;
                     }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                    if batch.elapsed() >= std::time::Duration::from_millis(3) { break; }
                 }
                 step_docks();
                 minimize::frame();

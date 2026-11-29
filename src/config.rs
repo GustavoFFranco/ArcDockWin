@@ -128,6 +128,14 @@ pub fn icon_gap() -> f32 {
     number("icon_gap", 9.0, 0.0, 24.0).round()
 }
 
+pub fn bar_gap() -> f32 {
+    number("bar_gap", 4.0, 0.0, 24.0).round()
+}
+
+pub fn set_bar_gap(px: f32) {
+    set("bar_gap", px.round().to_string());
+}
+
 pub fn set_icon_gap(px: f32) {
     set("icon_gap", px.round().to_string());
 }
@@ -264,9 +272,9 @@ pub fn set_theme_icons(on: bool) {
     set_flag("theme_icons", on);
 }
 
-/// Ícones da bandeja com as cores do app (`tray_color=1`); o padrão é tons de cinza.
+/// Ícones da bandeja com as cores do app (`tray_color=1`); tons de cinza apenas quando solicitados.
 pub fn tray_color() -> bool {
-    get("tray_color").is_some_and(|v| v == "1")
+    flag("tray_color")
 }
 
 /// Opções visuais da barra. Arquivos antigos mantêm o formato e o estilo anteriores.
