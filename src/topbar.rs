@@ -795,6 +795,14 @@ impl Bar {
         let (w, h) = (self.pixmap.width() as f32, self.pixmap.height() as f32);
         let id = Transform::identity();
 
+        // Item cujo painel está aberto nesta barra fica realçado como no hover.
+        let bar = self.rect;
+        let active = self.items.iter().map(|it| it.kind).find(|&k| match k {
+            Kind::Peripheral(..) => self.item_rect(k).is_some_and(|r| panel::is_open_in(peripherals::PANEL_KEY, r)),
+            _ => panel_for(k).is_some_and(|(key, _)| panel::is_open_in(key, bar)),
+        });
+        let highlighted = self.hot.or(active);
+
         // Vidro: o desfoque vem da janela de fundo; aqui a tinta, a linha de baixo e o realce.
         let pm = &mut self.pixmap;
         pm.fill(Color::TRANSPARENT);
@@ -804,13 +812,6 @@ impl Bar {
         if let Some(r) = Rect::from_xywh(0.0, h - 1.0, w, 1.0) {
             pm.fill_rect(r, &solid(line), id, None);
         }
-        // Item cujo painel está aberto nesta barra fica realçado como no hover.
-        let bar = self.rect;
-        let active = self.items.iter().map(|it| it.kind).find(|&k| match k {
-            Kind::Peripheral(..) => self.item_rect(k).is_some_and(|r| panel::is_open_in(peripherals::PANEL_KEY, r)),
-            _ => panel_for(k).is_some_and(|(key, _)| panel::is_open_in(key, bar)),
-        });
-        let highlighted = self.hot.or(active);
         if let Some((i, it)) = self.items.iter().enumerate().find(|(_, i)| Some(i.kind) == highlighted) {
             let hover = if item_light[i] { [0, 0, 0, 24] } else { [255, 255, 255, 36] };
             let m = 2.0 * s;

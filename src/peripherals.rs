@@ -12,8 +12,8 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CM_Get_DevNode_PropertyW,
     CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_Locate_DevNodeW, CR_SUCCESS,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROPKEY, DEVPROPTYPE};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROPTYPE};
+use windows::Win32::Foundation::{DEVPROPKEY, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::{GUID, PCWSTR, w};
 
