@@ -580,6 +580,14 @@ fn window_app(hwnd: HWND, procs: &mut HashMap<u32, String>) -> Option<(String, S
     Some((key, path))
 }
 
+pub fn window_app_name(hwnd: HWND) -> Option<String> {
+    let (key, source) = window_app(hwnd, &mut HashMap::new())?;
+    if key == "explorer.exe" {
+        return Some(crate::i18n::tr("Explorador"));
+    }
+    Some(display_name(&source))
+}
+
 fn window_aumid(hwnd: HWND) -> Option<String> {
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;

@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Transform};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT};
 use windows::Win32::Graphics::Direct2D::{
@@ -130,6 +130,9 @@ thread_local! {
     static KEYBOARD: RefCell<String> = const { RefCell::new(String::new()) };
     static KEYBOARD_SEEN: Cell<(isize, usize)> = const { Cell::new((0, 0)) };
     /// Bateria mostrada no módulo de energia (None: sem bateria), igual em todas as barras.
+    static ACTIVE_APP: RefCell<String> = const { RefCell::new(String::new()) };
+    static NETWORK: Cell<status::Net> = const { Cell::new(status::Net::None) };
+    static WLAN: RefCell<Option<status::Wlan>> = const { RefCell::new(None) };
     static BATTERY: Cell<Option<status::Battery>> = const { Cell::new(None) };
 }
 
@@ -158,6 +161,10 @@ enum Kind {
     Keyboard,
     /// Bateria (glifo e %) ou só o botão de energia; o clique abre o menu de energia.
     Power,
+    Brand,
+    ActiveApp,
+    Folders,
+    Network,
     Peripheral(u64, peripherals::Icon),
 }
 
@@ -580,8 +587,45 @@ impl Bar {
                 }
             }
             Module::Tray => {}
+            Module::Brand => {
+                self.glyph_item(&mut items, 0.0, Kind::Brand, &[]);
+            }
+            Module::ActiveApp => {
+                let label: Vec<u16> = ACTIVE_APP.with_borrow(|name| name.encode_utf16().collect());
+                if !label.is_empty() {
+                    let max = 135.0 * s;
+                    if let Some(t) = self.text_layout(&label, &self.text_fmt, max) {
+                        let w = Self::text_width(&t).min(max) + 2.0 * pad;
+                        items.push(Item { kind: Kind::ActiveApp, l: 0.0, r: w, text: vec![(t, pad, 1.0)] });
+                    }
+                }
+            }
+            Module::Folders => {
+                let label: Vec<u16> = crate::i18n::tr("Pastas").encode_utf16().collect();
+                let mut text = Vec::new();
+                let mut x = pad;
+                if let Some(t) = self.text_layout(&label, &self.text_fmt, 150.0 * s) {
+                    x += Self::text_width(&t) + 2.0 * s;
+                    text.push((t, pad, 1.0));
+                }
+                let gw = GLYPH_W * s;
+                if let Some(t) = self.text_layout(&[panel::glyph::CHEVRON_DOWN], &self.icon_fmt, gw) {
+                    text.push((t, x, 0.8));
+                }
+                items.push(Item { kind: Kind::Folders, l: 0.0, r: x + gw + pad, text });
+            }
+            Module::Network => {
+                let glyph = match NETWORK.get() {
+                    status::Net::Wifi(_) => panel::glyph::WIFI,
+                    status::Net::Ethernet => 0xE839,
+                    status::Net::None => 0xE879,
+                };
+                let glyphs = [(glyph, 1.0)];
+                self.glyph_item(&mut items, 0.0, Kind::Network, if config::bar_outline_icons() { &[] } else { &glyphs });
+            }
             Module::Control => {
-                self.glyph_item(&mut items, 0.0, Kind::Control, &[(crate::control::GLYPH, 1.0)]);
+                let glyphs = [(crate::control::GLYPH, 1.0)];
+                self.glyph_item(&mut items, 0.0, Kind::Control, if config::bar_outline_icons() { &[] } else { &glyphs });
             }
             Module::Desktop => {
                 self.glyph_item(&mut items, 0.0, Kind::Desktop, &[(GLYPH_DESKTOP, 1.0)]);
@@ -601,7 +645,9 @@ impl Bar {
                 Some(b) => {
                     let gw = GLYPH_W * s;
                     let mut text = Vec::new();
-                    if let Some(t) = self.text_layout(&[status::battery_glyph(&b)], &self.icon_fmt, gw) {
+                    if !config::bar_outline_icons()
+                        && let Some(t) = self.text_layout(&[status::battery_glyph(&b)], &self.icon_fmt, gw)
+                    {
                         text.push((t, pad, 1.0));
                     }
                     let mut r = pad + gw + pad;
@@ -614,7 +660,8 @@ impl Bar {
                     items.push(Item { kind: Kind::Power, l: 0.0, r, text });
                 }
                 None => {
-                    self.glyph_item(&mut items, 0.0, Kind::Power, &[(GLYPH_POWER, 1.0)]);
+                    let glyphs = [(GLYPH_POWER, 1.0)];
+                    self.glyph_item(&mut items, 0.0, Kind::Power, if config::bar_outline_icons() { &[] } else { &glyphs });
                 }
             },
             Module::Peripheral(category) => {
@@ -692,6 +739,8 @@ impl Bar {
                 e.visible = false;
                 excess -= e.icon.width() as f32 + 2.0 * TRAY_PAD * s;
                 collapsed = true;
+            } else if let Some(i) = mods.iter().position(|m| m.1 == Module::ActiveApp) {
+                excess -= mod_w(&mods.remove(i).2) + gap;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::Stats && Some(m.0) == tray_zone) {
                 excess -= mod_w(&mods.remove(i).2) + gap;
             } else if let Some(i) = mods.iter().rposition(|m| matches!(m.1, Module::Peripheral(_))) {
@@ -760,7 +809,7 @@ impl Bar {
     }
 
     fn hit(&self, x: f32) -> Option<Kind> {
-        self.items.iter().find(|i| x >= i.l && x < i.r).map(|i| i.kind)
+        self.items.iter().find(|i| x >= i.l && x < i.r && i.kind != Kind::ActiveApp).map(|i| i.kind)
     }
 
     fn redraw(&mut self) {
@@ -769,7 +818,8 @@ impl Bar {
         }
         // Com app maximizado embaixo: fundo sólido na cor dele, sem linha, tinta pelo contraste.
         // 10% mais escura que o app, para separar barra e app.
-        let app = self.app_color.map(|c| c.map(|v| (v as f32 * 0.9).round() as u8));
+        let translucent = config::bar_translucent();
+        let app = self.app_color.filter(|_| !translucent).map(|c| c.map(|v| (v as f32 * 0.9).round() as u8));
         let light = match app {
             Some([r, g, b]) => 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 150.0,
             None => crate::light_theme(),
@@ -778,16 +828,18 @@ impl Bar {
         // Sobre o app: fundo sólido na cor dele. Área de trabalho: transparente
         // (alfa 1 para continuar recebendo cliques).
         let tint = match app {
+            None if translucent && light => [241, 247, 252, 186],
+            None if translucent => [17, 34, 47, 197],
             Some([r, g, b]) => [r, g, b, 255],
             None => [0, 0, 0, 1],
         };
-        let line = tint;
+        let line = if translucent { if light { [46, 69, 84, 58] } else { [201, 220, 234, 46] } } else { tint };
         // Tinta de cada item: pela cor do app ou pelo brilho do wallpaper sob o item.
         let item_light: Vec<bool> = self
             .items
             .iter()
             .map(|it| match app {
-                Some(_) => light,
+                _ if translucent || app.is_some() => light,
                 None => self.wall_light(it.l, it.r).unwrap_or(light),
             })
             .collect();
@@ -828,7 +880,8 @@ impl Bar {
                 pm.draw_pixmap(x, y, icon.as_ref(), &PixmapPaint::default(), id, None);
             }
         }
-        // Logos de uso na mesma tinta dos glifos do item (preto ou branco conforme o fundo).
+        // Símbolos vetoriais e logos na mesma tinta dos textos.
+        let outline = config::bar_outline_icons();
         for (i, it) in self.items.iter().enumerate() {
             let l = item_light[i];
             let size = (14.0 * s).round() as u32;
@@ -840,6 +893,10 @@ impl Bar {
                 Kind::Peripheral(_, icon) => {
                     let color = if l { [0, 0, 0, 224] } else { [255, 255, 255, 242] };
                     peripherals::draw_icon(icon, size, color)
+                }
+                Kind::Brand | Kind::Control | Kind::Network | Kind::Power if outline || it.kind == Kind::Brand => {
+                    let color = if l { [0, 0, 0, 224] } else { [255, 255, 255, 242] };
+                    bar_symbol(it.kind, size, color)
                 }
                 _ => continue,
             };
@@ -978,6 +1035,81 @@ pub(crate) fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tin
     pb.finish()
 }
 
+/// Símbolos de contorno, desenhados em uma grade comum de 16 unidades.
+fn bar_symbol(kind: Kind, size: u32, color: [u8; 4]) -> Option<Pixmap> {
+    let mut path = PathBuilder::new();
+    match kind {
+        Kind::Brand => {
+            path.move_to(1.0, 11.5);
+            path.cubic_to(4.0, 2.3, 12.0, 2.3, 15.0, 11.5);
+            path.move_to(3.5, 10.8);
+            path.cubic_to(6.0, 5.8, 10.0, 5.8, 12.5, 10.8);
+        }
+        Kind::Control => {
+            for (y, x) in [(3.5, 10.0), (8.0, 5.5), (12.5, 10.0)] {
+                path.move_to(1.0, y);
+                path.line_to(x - 1.65, y);
+                path.move_to(x + 1.65, y);
+                path.line_to(15.0, y);
+                path.push_circle(x, y, 1.6);
+            }
+        }
+        Kind::Network => match NETWORK.get() {
+            status::Net::Wifi(level) => {
+                for (n, (x, y, ty)) in [(6.4, 10.5, 9.0), (4.0, 8.3, 4.7), (1.4, 6.0, 0.0)]
+                    .into_iter().enumerate()
+                {
+                    if n > usize::from(level) { break; }
+                    path.move_to(x, y);
+                    path.quad_to(8.0, ty, 16.0 - x, y);
+                }
+                path.move_to(7.9, 13.0);
+                path.line_to(8.1, 13.0);
+            }
+            status::Net::Ethernet => {
+                path.push_path(&rounded_rect(2.0, 3.3, 12.0, 9.4, 1.5)?);
+                for x in [5.0, 8.0, 11.0] {
+                    path.move_to(x, 6.0);
+                    path.line_to(x, 8.2);
+                }
+            }
+            status::Net::None => {
+                path.push_circle(8.0, 8.0, 5.7);
+                path.move_to(4.0, 12.0);
+                path.line_to(12.0, 4.0);
+            }
+        },
+        Kind::Power => {
+            if let Some(b) = BATTERY.get() {
+                path.push_path(&rounded_rect(0.85, 4.0, 12.1, 8.0, 2.0)?);
+                path.move_to(15.0, 6.7);
+                path.line_to(15.0, 9.3);
+                if b.charging {
+                    path.move_to(7.8, 5.5);
+                    path.line_to(5.4, 8.2);
+                    path.line_to(8.4, 8.2);
+                    path.line_to(6.5, 10.5);
+                } else if b.percent > 0 {
+                    path.move_to(3.05, 8.0);
+                    path.line_to(3.05 + 7.7 * f32::from(b.percent) / 100.0, 8.0);
+                }
+            } else {
+                path.move_to(5.0, 3.8);
+                path.cubic_to(0.0, 7.0, 2.1, 14.3, 8.0, 14.3);
+                path.cubic_to(13.9, 14.3, 16.0, 7.0, 11.0, 3.8);
+                path.move_to(8.0, 1.6);
+                path.line_to(8.0, 7.5);
+            }
+        }
+        _ => return None,
+    }
+    let mut pixmap = Pixmap::new(size, size)?;
+    let scale = size as f32 / 16.0;
+    let stroke = Stroke { width: 1.35, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
+    pixmap.stroke_path(&path.finish()?, &solid(color), &stroke, Transform::from_scale(scale, scale), None);
+    Some(pixmap)
+}
+
 /// Painel de cada item de status: chave (para o segundo clique fechar) e o conteúdo.
 /// É aqui que se pluga um painel novo.
 fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)> {
@@ -989,7 +1121,9 @@ fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)
         Kind::Usage(Provider::Claude) => ("claude", || Box::new(crate::usage::UsagePanel::new(Provider::Claude))),
         Kind::Usage(Provider::Codex) => ("codex", || Box::new(crate::usage::UsagePanel::new(Provider::Codex))),
         Kind::Power => ("power", || Box::new(crate::power::PowerPanel { battery: true })),
-        Kind::Tray(_) | Kind::Desktop | Kind::Keyboard | Kind::Peripheral(..) => return None,
+        Kind::Folders => ("folders", || Box::new(crate::folders::FoldersPanel::new())),
+        Kind::Network => ("network", || Box::new(crate::wifi::WifiPanel::new())),
+        Kind::Tray(_) | Kind::Desktop | Kind::Keyboard | Kind::Peripheral(..) | Kind::Brand | Kind::ActiveApp => return None,
     })
 }
 
@@ -1045,6 +1179,8 @@ pub fn settings_changed() {
     update_usage();
     update_keyboard();
     update_battery();
+    update_network();
+    update_active_app(unsafe { GetForegroundWindow() });
     configure_peripherals();
     peripherals_changed();
 }
@@ -1082,6 +1218,48 @@ fn update_battery() {
     for_bars(|b| {
         b.relayout();
         b.redraw();
+    });
+}
+
+fn update_active_app(hwnd: HWND) {
+    if !config::module_on(Module::ActiveApp) {
+        return;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
+    if pid == unsafe { windows::Win32::System::Threading::GetCurrentProcessId() } {
+        return;
+    }
+    let name = if hwnd == unsafe { GetShellWindow() } || hwnd.is_invalid() {
+        crate::i18n::tr("Área de trabalho")
+    } else {
+        crate::apps::window_app_name(hwnd).unwrap_or_default()
+    };
+    let mut chars = name.chars();
+    let mut label: String = chars.by_ref().take(16).collect();
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    let changed = ACTIVE_APP.with_borrow_mut(|current| {
+        if *current == label { return false; }
+        *current = label;
+        true
+    });
+    if changed {
+        peripherals_changed();
+    }
+}
+
+fn update_network() {
+    WLAN.with_borrow_mut(|wlan| {
+        if !config::module_on(Module::Network) {
+            *wlan = None;
+            return;
+        }
+        let net = status::network(wlan.get_or_insert_with(status::Wlan::open));
+        if NETWORK.replace(net) != net {
+            peripherals_changed();
+        }
     });
 }
 
@@ -1270,6 +1448,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 match hit {
                     Some((Kind::Tray(_), _)) => tray_click(hwnd, lp, TrayButton::Left),
                     Some((Kind::Desktop, _)) => crate::apps::show_desktop(),
+                    Some((Kind::Brand, _)) => crate::settings::open(),
                     Some((Kind::Keyboard, _)) => {
                         // Fora do borrow da barra: o menu roda um laço de mensagens.
                         if let Some(anchor) = with_bar(hwnd, |b| b.anchor(Kind::Keyboard)) {
@@ -1333,6 +1512,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     TIMER_STATS => {
                         update_stats();
                         update_battery();
+                        update_network();
                         panel::notify(crate::control::TICK, 0);
                     }
                     TIMER_USAGE => update_usage(),
@@ -1651,6 +1831,8 @@ pub fn create() {
         SetTimer(Some(hwnd), TIMER_KEYBOARD, KEYBOARD_MS, None);
         update_keyboard();
         update_battery();
+        update_network();
+        update_active_app(GetForegroundWindow());
         crate::bluetooth::watch(hwnd);
         configure_peripherals();
         // Eventos de janela (foco, minimizar, mover, maximizar) relêem a cor do app.
@@ -1687,6 +1869,8 @@ pub fn destroy() {
     AUDIO.with(|a| *a.borrow_mut() = None);
     USAGE.with(|u| *u.borrow_mut() = None);
     peripherals::reset();
+    WLAN.with_borrow_mut(|wlan| *wlan = None);
+    ACTIVE_APP.with_borrow_mut(String::clear);
     KEYBOARD_SEEN.set((0, 0));
     KEYBOARD.with_borrow_mut(String::clear);
     MAIN.set(HWND(std::ptr::null_mut()));
@@ -1730,5 +1914,6 @@ unsafe extern "system" fn on_window_event(
     // Cada app tem o próprio layout: a sigla acompanha a troca de app na hora.
     if event == EVENT_SYSTEM_FOREGROUND {
         update_keyboard();
+        update_active_app(hwnd);
     }
 }

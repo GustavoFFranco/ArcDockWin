@@ -76,6 +76,16 @@ Battery readings depend on what the accessory reports to Windows or exposes thro
 Service. A dash means no battery reading is available. USB receivers that use a proprietary connection
 are outside the scope of these Bluetooth modules.
 
+### Bar style, date and folders
+
+In **Settings → Top bar**, choose the current or translucent style, current or outline system
+icons and the compact or abbreviated date. On wide screens Settings shows three columns.
+A narrow window groups the same controls into sections with scrolling.
+
+Click the ArcDockWin icon to open Settings, **Network** for connections or **Folders** for
+shortcuts that open in File Explorer. In **Folder shortcuts**, add folders with the Windows folder
+picker, reorder them or remove shortcuts.
+
 ### Performance panel
 Click CPU/RAM on the top bar to see CPU, memory and GPU usage (with video memory) and the CPU and GPU temperatures,
 plus a button to open Task Manager. GPU and temperature readings only run while the panel is open.

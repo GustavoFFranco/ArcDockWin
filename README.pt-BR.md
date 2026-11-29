@@ -74,6 +74,17 @@ A leitura depende do que o acessório informa ao Windows ou expõe pelo serviço
 Um traço indica que a bateria não foi informada. Os módulos Bluetooth não cobrem receptores USB com
 protocolo proprietário.
 
+### Estilo da barra, data e pastas
+
+Em **Configurações → Barra do topo**, escolha o estilo atual ou translúcido, os ícones do sistema
+atuais ou em contorno e a data compacta ou abreviada (ex.: `Sáb. 18 de set.  15:53`).
+Em telas largas, Configurações mostra Dock, barra superior e demais opções em três colunas.
+Em janelas estreitas, as mesmas opções ficam organizadas por seção, com rolagem.
+
+Clique no ícone do ArcDockWin para abrir Configurações, em **Rede** para ver as conexões ou em
+**Pastas** para abrir um atalho no Explorador. Em **Atalhos de pastas**, você pode escolher outras
+pastas no seletor do Windows, reordenar a lista e remover atalhos.
+
 ### Painel Desempenho
 Clique no CPU/RAM da barra do topo para ver o uso de CPU, memória e GPU (com a memória de vídeo) e as temperaturas
 de CPU e GPU, com um botão para abrir o Gerenciador de Tarefas. GPU e temperatura só são lidas com o painel aberto.

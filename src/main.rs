@@ -11,6 +11,7 @@ mod bluetooth;
 mod brightness;
 mod calendar;
 mod usage;
+mod folders;
 mod glass;
 mod guard;
 mod i18n;
