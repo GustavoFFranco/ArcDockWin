@@ -364,6 +364,7 @@ pub enum Module {
     ActiveApp,
     Folders,
     Network,
+    Notifications,
     Peripheral(crate::peripherals::Icon),
 }
 
@@ -397,7 +398,7 @@ impl Zone {
 }
 
 impl Module {
-    pub const ALL: [Module; 17] = [
+    pub const ALL: [Module; 18] = [
         Module::Stats,
         Module::Clock,
         Module::Tray,
@@ -411,6 +412,7 @@ impl Module {
         Module::ActiveApp,
         Module::Folders,
         Module::Network,
+        Module::Notifications,
         Module::Peripheral(crate::peripherals::Icon::Mouse),
         Module::Peripheral(crate::peripherals::Icon::Headphones),
         Module::Peripheral(crate::peripherals::Icon::Keyboard),
@@ -432,6 +434,7 @@ impl Module {
             Module::ActiveApp => "active_app",
             Module::Folders => "folders",
             Module::Network => "network",
+            Module::Notifications => "notifications",
             Module::Peripheral(icon) => icon.module_key(),
         }
     }
@@ -452,6 +455,7 @@ impl Module {
             Module::ActiveApp => "Aplicativo ativo",
             Module::Folders => "Pastas",
             Module::Network => "Rede",
+            Module::Notifications => "Notificações",
             Module::Peripheral(icon) => icon.module_label(),
         }
     }
@@ -480,6 +484,7 @@ impl Module {
             Module::Folders => (Zone::Left, 2),
             Module::Stats => (Zone::Left, 3),
             Module::Clock => (Zone::Right, 3),
+            Module::Notifications => (Zone::Right, 4),
             Module::Network => (Zone::Right, 0),
             Module::Tray | Module::Peripheral(_) => (Zone::Right, 0),
             Module::Control => (Zone::Right, 1),
@@ -519,7 +524,7 @@ pub fn modules() -> Vec<Slot> {
         .map(|(i, m)| {
             let legacy_on = match m {
                 Module::Stats => legacy,
-                Module::Claude | Module::Codex | Module::Peripheral(_) => false,
+                Module::Claude | Module::Codex | Module::Notifications | Module::Peripheral(_) => false,
                 _ => true,
             };
             let (zone, order, on) = parse_slot(m, get(&format!("mod.{}", m.key())).as_deref(), legacy_on);

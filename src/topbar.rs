@@ -165,6 +165,7 @@ enum Kind {
     ActiveApp,
     Folders,
     Network,
+    Notifications,
     Peripheral(u64, peripherals::Icon),
 }
 
@@ -173,6 +174,7 @@ const GLYPH_POWER: u16 = 0xE7E8;
 
 /// Glifo do botão da área de trabalho (TVMonitor; existe na Fluent Icons e na MDL2 Assets).
 const GLYPH_DESKTOP: u16 = 0xE7F4;
+const GLYPH_RINGER: u16 = 0xEA8F;
 
 /// Item desenhado: faixa horizontal [l, r) e textos (layout, x, opacidade).
 struct Item {
@@ -613,6 +615,9 @@ impl Bar {
                     text.push((t, x, 0.8));
                 }
                 items.push(Item { kind: Kind::Folders, l: 0.0, r: x + gw + pad, text });
+            }
+            Module::Notifications => {
+                self.glyph_item(&mut items, 0.0, Kind::Notifications, &[(GLYPH_RINGER, 1.0)]);
             }
             Module::Network => {
                 let glyph = match NETWORK.get() {
@@ -1138,7 +1143,7 @@ fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)
         Kind::Power => ("power", || Box::new(crate::power::PowerPanel { battery: true })),
         Kind::Folders => ("folders", || Box::new(crate::folders::FoldersPanel::new())),
         Kind::Network => ("network", || Box::new(crate::wifi::WifiPanel::new())),
-        Kind::Tray(_) | Kind::Desktop | Kind::Keyboard | Kind::Peripheral(..) | Kind::Brand | Kind::ActiveApp => return None,
+        Kind::Tray(_) | Kind::Desktop | Kind::Notifications | Kind::Keyboard | Kind::Peripheral(..) | Kind::Brand | Kind::ActiveApp => return None,
     })
 }
 
@@ -1462,6 +1467,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let hit = with_bar(hwnd, |b| b.hit(mouse_x(lp)).map(|k| (k, b.item_rect(k)))).flatten();
                 match hit {
                     Some((Kind::Tray(_), _)) => tray_click(hwnd, lp, TrayButton::Left),
+                    Some((Kind::Notifications, _)) => crate::apps::open_notifications(),
                     Some((Kind::Desktop, _)) => crate::apps::show_desktop(),
                     Some((Kind::Brand, _)) => crate::settings::open(),
                     Some((Kind::Keyboard, _)) => {
