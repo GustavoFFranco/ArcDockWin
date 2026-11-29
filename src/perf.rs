@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery,
     PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
@@ -329,8 +329,8 @@ impl Drop for Pdh {
 }
 
 /// DLL carregada na hora; solta no `Drop` de quem a usa.
-fn load(names: &[PCWSTR]) -> Option<HMODULE> {
-    names.iter().find_map(|&n| unsafe { LoadLibraryW(n) }.ok())
+fn system_driver(name: PCWSTR) -> Option<HMODULE> {
+    unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.ok()
 }
 
 /// Função da DLL com a assinatura `F` (um `extern "system" fn`).
@@ -374,7 +374,7 @@ extern "system" fn adl_alloc(n: i32) -> *mut c_void {
 
 impl Adl {
     fn open() -> Option<Self> {
-        let lib = load(&[w!("atiadlxx.dll")])?;
+        let lib = system_driver(w!("atiadlxx.dll"))?;
         let adl = unsafe { Self::init(lib) };
         if adl.is_none() {
             unsafe {
@@ -439,7 +439,16 @@ struct Nvml {
 
 impl Nvml {
     fn open() -> Option<Self> {
-        let lib = load(&[w!("nvml.dll"), w!("C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll")])?;
+        let lib = system_driver(w!("nvml.dll")).or_else(|| unsafe {
+            use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+            use windows::Win32::System::Com::CoTaskMemFree;
+            let folder = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None).ok()?;
+            let base = folder.to_string();
+            CoTaskMemFree(Some(folder.0.cast()));
+            let path = std::path::PathBuf::from(base.ok()?).join(r"NVIDIA Corporation\NVSMI\nvml.dll");
+            let name = windows::core::HSTRING::from(path.as_os_str());
+            LoadLibraryExW(&name, None, LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).ok()
+        })?;
         let nvml = unsafe { Self::init(lib) };
         if nvml.is_none() {
             unsafe {

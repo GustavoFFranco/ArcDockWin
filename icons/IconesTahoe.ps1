@@ -1,4 +1,4 @@
-﻿param([switch]$Testar, [switch]$Instalar, [switch]$Desinstalar, [switch]$Restaurar)
+﻿﻿param([switch]$Testar, [switch]$Instalar, [switch]$Desinstalar, [switch]$Restaurar)
 # Ícones Tahoe: aplica os ícones do MacTahoe em atalhos, pastas, discos, Lixeira e Este Computador.
 # Fica na bandeja; reaplica de X em X horas (pega apps novos e atalhos recriados por atualizações).
 
@@ -79,8 +79,8 @@ function Find-Icon($idx, $nome, $exe) {
 }
 
 function Get-Atalhos {
-  $dirs = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
-          [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'),
+  $dirs = [Environment]::GetFolderPath('Desktop'),
+          [Environment]::GetFolderPath('Programs'),
           "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
   Get-ChildItem $dirs -Recurse -Filter *.lnk -ErrorAction SilentlyContinue
 }
@@ -113,7 +113,7 @@ function Update-Explorer {
     Add-Type -Name Shell32Notify -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);'
   }
   [Shell32Notify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)  # SHCNE_ASSOCCHANGED
-  Start-Process ie4uinit.exe -ArgumentList '-show' -WindowStyle Hidden -Wait
+  Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) 'ie4uinit.exe') -ArgumentList '-show' -WindowStyle Hidden -Wait
 }
 
 function Invoke-Aplicar([switch]$SoTestar) {
@@ -153,7 +153,7 @@ function Invoke-Aplicar([switch]$SoTestar) {
       Set-Reg $b $key '(default)' "$icon,0"
     }
   }
-  $si = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+  $si = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
   Set-Reg $b $si '3' "$Sis\folder.ico,0"
   Set-Reg $b $si '4' "$Sis\folder-open.ico,0"
   foreach ($d in [IO.DriveInfo]::GetDrives()) {
@@ -162,7 +162,7 @@ function Invoke-Aplicar([switch]$SoTestar) {
       'Removable' { 'drive-removable-media-usb' }
       'CDRom'     { 'drive-optical' }
     }
-    if ($ico) { Set-Reg $b "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\$($d.Name[0])\DefaultIcon" '(default)' "$Sis\$ico.ico" }
+    if ($ico) { Set-Reg $b "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\$($d.Name[0])\DefaultIcon" '(default)' "$Sis\$ico.ico" }
   }
 
   # ArcDockWin lê o ícone direto do .exe; ele usa este arquivo quando existe
@@ -199,39 +199,69 @@ function Invoke-Aplicar([switch]$SoTestar) {
 function Invoke-Restaurar {
   $b = Read-Backup
   $sh = New-Object -ComObject WScript.Shell
-  foreach ($p in $b.lnk.Keys) {
-    if (Test-Path -LiteralPath $p) { try { $l = $sh.CreateShortcut($p); $l.IconLocation = $b.lnk[$p]; $l.Save() } catch {} }
+  # A lista de destinos vem do próprio tema, nunca do backup.
+  $allowed = @{}
+  $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
+  $allowed["$root\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\DefaultIcon"] = @('(default)')
+  $allowed["$root\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon"] = @('(default)', 'Empty', 'Full')
+  $allowed["$root\Shell Icons"] = @('3','4')
+  foreach ($folder in $ExplorerFolders) {
+    $allowed["HKCU:\Software\Classes\CLSID\$($folder.Id)\DefaultIcon"] = @('(default)')
   }
+  foreach ($letter in 65..90) {
+    $allowed["$root\DriveIcons\$([char]$letter)\DefaultIcon"] = @('(default)')
+  }
+  foreach ($file in Get-Atalhos) {
+    if ($b.lnk.ContainsKey($file.FullName)) {
+      $link = $sh.CreateShortcut($file.FullName)
+      $link.IconLocation = $b.lnk[$file.FullName]
+      $link.Save()
+    }
+  }
+  $ignored = $false
   foreach ($r in $b.reg) {
-    if (-not $r.KeyExisted) { Remove-Item $r.Key -Recurse -Force -ErrorAction SilentlyContinue }
-    elseif ($null -eq $r.Old) { Remove-ItemProperty $r.Key -Name $r.Name -ErrorAction SilentlyContinue }
-    else { Set-ItemProperty $r.Key -Name $r.Name -Value $r.Old }
+    if ($r.Key -isnot [string] -or $r.Name -isnot [string] -or !$allowed.ContainsKey($r.Key) -or
+        $allowed[$r.Key] -notcontains $r.Name) { $ignored = $true; continue }
+    if (!(Test-Path -LiteralPath $r.Key)) { continue }
+    if ($null -eq $r.Old) {
+      Remove-ItemProperty -LiteralPath $r.Key -Name $r.Name -ErrorAction SilentlyContinue
+    } elseif ($r.Old -is [string]) {
+      Set-ItemProperty -LiteralPath $r.Key -Name $r.Name -Value $r.Old
+    }
   }
-  Remove-Item $BackupFile, $DockIcons -ErrorAction SilentlyContinue
+  if ($ignored) {
+    Write-Warning 'Backup conservado. Entradas fora do tema por usuário, incluindo as antigas de HKLM, foram ignoradas.'
+  } else {
+    Remove-Item -LiteralPath $BackupFile -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $DockIcons -ErrorAction SilentlyContinue
   Update-Explorer
   Get-UiText 'Ícones originais do Windows restaurados'
 }
 
 if ($Testar) { Invoke-Aplicar -SoTestar; return }
 
-if (-not (Test-Admin)) {
-  # Pastas, discos e atalhos do Menu Iniciar de todos os usuários exigem administrador
-  $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
-  if ($Instalar) { $a += '-Instalar' } elseif ($Desinstalar) { $a += '-Desinstalar' } elseif ($Restaurar) { $a += '-Restaurar' }
-  Start-Process powershell.exe -Verb RunAs -ArgumentList $a
-  return
+# Só o registro de uma tarefa limitada pode ser solicitado em uma sessão elevada,
+# inclusive para substituir uma instalação antiga. As operações do tema são por usuário.
+if ((Test-Admin) -and !$Instalar) {
+  throw 'Execute o tema em uma sessão comum do Windows.'
 }
-
 if ($Instalar) {
-  $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  $ErrorActionPreference = 'Stop'
+  $oldTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction SilentlyContinue
+  if ($oldTask -and $oldTask.State -eq 'Running') {
+    Stop-ScheduledTask -InputObject $oldTask
+  }
+  $psExe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+  $acao = New-ScheduledTaskAction -Execute $psExe -Argument "-NoProfile -WindowStyle Hidden -File `"$PSCommandPath`""
   $gat  = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
   $cfg  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-  Register-ScheduledTask -TaskName $TaskName -Action $acao -Trigger $gat -Settings $cfg -RunLevel Highest -User "$env:USERDOMAIN\$env:USERNAME" -Force | Out-Null
+  Register-ScheduledTask -TaskName $TaskName -Action $acao -Trigger $gat -Settings $cfg -RunLevel Limited -User "$env:USERDOMAIN\$env:USERNAME" -Force | Out-Null
   Start-ScheduledTask -TaskName $TaskName
   return
 }
 if ($Desinstalar) {
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*IconesTahoe.ps1*' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Stop-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction SilentlyContinue
   Invoke-Restaurar | Out-Null
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   return

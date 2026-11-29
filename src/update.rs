@@ -21,7 +21,7 @@ use crate::config;
 
 /// Estado mudou (postada para o dock principal); wParam = 1: exe novo no lugar, reabrir.
 pub const WM_UPDATE: u32 = WM_APP + 52;
-const REPO: &str = "claudsondouglas/ArcDockWin";
+const REPO: &str = "GustavoFFranco/ArcDockWin";
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 
@@ -40,7 +40,7 @@ pub enum Status {
 struct Asset {
     url: String,
     size: u64,
-    sha256: Option<String>,
+    sha256: String,
 }
 
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
@@ -156,7 +156,8 @@ fn latest() -> Option<Option<(String, Asset)>> {
     let asset = Asset {
         url: asset["browser_download_url"].as_str()?.to_string(),
         size: asset["size"].as_u64()?,
-        sha256: asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_ascii_lowercase),
+        sha256: asset["digest"].as_str()?.strip_prefix("sha256:")
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?.to_ascii_lowercase(),
     };
     Some(Some((tag, asset)))
 }
@@ -194,9 +195,7 @@ fn swap(asset: &Asset) -> Option<()> {
     if code != 200 || body.len() as u64 != asset.size || !body.starts_with(b"MZ") {
         return None;
     }
-    if let Some(expected) = &asset.sha256
-        && sha256_hex(&body)? != *expected
-    {
+    if sha256_hex(&body)? != asset.sha256 {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
