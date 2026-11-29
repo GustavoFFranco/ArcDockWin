@@ -268,7 +268,7 @@ powershell -ExecutionPolicy Bypass -File .\IconesTahoe.ps1 -Testar     # só mos
 powershell -ExecutionPolicy Bypass -File .\IconesTahoe.ps1 -Instalar   # aplica e fica na bandeja
 ```
 
-O `-Instalar` pede permissão de administrador (pastas e discos são configurações do sistema) e cria uma tarefa
+O `-Instalar` registra para o usuário uma tarefa de privilégios limitados. A dock usa os atalhos e ícones do perfil. A tarefa
 agendada que abre o **Ícones Tahoe** na bandeja a cada logon. Ele reaplica os ícones de tempos em tempos, para pegar
 apps novos e atalhos que as atualizações recriam. Pelo menu da bandeja dá para:
 

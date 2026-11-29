@@ -132,7 +132,7 @@ cargo build --release
 
    預設輸出在 `C:\Icones\MacTahoe`，包含 `apps\`、`sistema\`、`aliases.txt` 和套用腳本。
 
-3. 以系統管理員 PowerShell 套用檔案總管及桌面圖示：
+3. 以一般使用者身分開啟 PowerShell， 套用檔案總管及桌面圖示：
 
    ```powershell
    cd C:\Icones\MacTahoe
@@ -140,7 +140,7 @@ cargo build --release
    powershell -ExecutionPolicy Bypass -File .\IconesTahoe.ps1 -Instalar
    ```
 
-   `-Testar` 只預覽捷徑的圖示配對；`-Instalar` 會要求 UAC 權限，並建立登入後執行的排程工作。右下角系統匣選單可立即重新套用、設定自動套用間隔或還原 Windows 圖示。
+   `-Testar` 只預覽捷徑的圖示配對；`-Instalar` 會為目前使用者建立以一般權限執行的登入排程工作。右下角系統匣選單可立即重新套用、設定自動套用間隔或還原 Windows 圖示。
 
 個別 Dock 圖示也可在 `%APPDATA%\ArcDockWin\icons.txt` 指定，例如：
 

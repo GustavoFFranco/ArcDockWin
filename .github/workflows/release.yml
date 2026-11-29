@@ -37,6 +37,8 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     permissions:
       contents: write
     runs-on: windows-latest
@@ -47,8 +49,8 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
-          if ("v$version" -ne "${{ github.ref_name }}") {
-            throw "A tag ${{ github.ref_name }} não bate com a versão do Cargo.toml ($version)"
+          if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z' -or $env:RELEASE_TAG -cne "v$version") {
+            throw "A tag $env:RELEASE_TAG não bate com a versão do Cargo.toml ($version)"
           }
 
       - uses: dtolnay/rust-toolchain@stable
@@ -63,11 +65,11 @@ jobs:
           New-Item -ItemType Directory -Force "$dir\icons" | Out-Null
           Copy-Item target\release\arcdockwin.exe, LICENSE, README.md, README.pt-BR.md, README.zh-TW.md $dir
           Copy-Item icons\*.ps1 "$dir\icons"
-          Compress-Archive -Path "$dir\*" -DestinationPath "ArcDockWin-${{ github.ref_name }}.zip"
+          Compress-Archive -Path "$dir\*" -DestinationPath "ArcDockWin-$env:RELEASE_TAG.zip"
 
       - name: Criar release (rascunho)
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create ${{ github.ref_name }} --draft --title "ArcDockWin ${{ github.ref_name }}" --generate-notes
-          target/release/arcdockwin.exe ArcDockWin-${{ github.ref_name }}.zip
+          gh release create $env:RELEASE_TAG --draft --title "ArcDockWin $env:RELEASE_TAG" --generate-notes
+          target/release/arcdockwin.exe ArcDockWin-$env:RELEASE_TAG.zip

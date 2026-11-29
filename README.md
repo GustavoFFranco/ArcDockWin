@@ -268,7 +268,7 @@ powershell -ExecutionPolicy Bypass -File .\IconesTahoe.ps1 -Testar     # only sh
 powershell -ExecutionPolicy Bypass -File .\IconesTahoe.ps1 -Instalar   # applies and stays in the tray
 ```
 
-`-Instalar` asks for administrator permission (folders and drives are system settings) and creates a scheduled task
+`-Instalar` registers a limited scheduled task for the current user
 that opens **Ícones Tahoe** in the tray at every logon. It re-applies the icons from time to time, to catch new apps
 and shortcuts that updates recreate. From the tray menu you can:
 
