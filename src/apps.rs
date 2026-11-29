@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
-    VK_D, VK_N, VK_X,
+    VK_A, VK_C, VK_CONTROL, VK_D, VK_N, VK_O, VK_S, VK_V, VK_X, VK_Z,
 };
 use windows::core::{BOOL, HSTRING, PWSTR, w};
 use windows::core::{Interface, PCSTR};
@@ -790,6 +790,89 @@ pub fn open_notifications() {
 /// de novo, traz as janelas de volta).
 pub fn show_desktop() {
     send_keys(&[VK_LWIN, VK_D]);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowMenu {
+    File,
+    Edit,
+}
+
+impl WindowMenu {
+    pub fn label(self) -> &'static str {
+        match self { Self::File => "Arquivo", Self::Edit => "Editar" }
+    }
+
+    fn matches_title(self, title: &str) -> bool {
+        match self {
+            Self::File => matches!(title, "file" | "arquivo" | "ficheiro" | "檔案"),
+            Self::Edit => matches!(title, "edit" | "editar" | "edição" | "編輯"),
+        }
+    }
+
+    fn native_key(self, target: HWND) -> Option<char> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetMenu, GetMenuItemCount, GetMenuStringW, GetSubMenu, MF_BYPOSITION};
+        unsafe {
+            let bar = GetMenu(target);
+            if bar.is_invalid() { return None; }
+            for i in 0..GetMenuItemCount(Some(bar)) {
+                if GetSubMenu(bar, i).is_invalid() { continue; }
+                let mut buffer = [0u16; 128];
+                let len = GetMenuStringW(bar, i as u32, Some(&mut buffer), MF_BYPOSITION);
+                let title = String::from_utf16_lossy(&buffer[..len as usize]);
+                let name = title.split("(&").next()?.replace('&', "").trim().to_lowercase();
+                if self.matches_title(&name)
+                    && let Some((_, suffix)) = title.split_once('&')
+                    && let Some(key) = suffix.chars().next().filter(char::is_ascii_alphanumeric)
+                {
+                    return Some(key);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn open(self, owner: HWND, anchor: POINT) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AppendMenuW, GetShellWindow, MF_STRING, SC_KEYMENU, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN,
+        };
+        unsafe {
+            let target = GetForegroundWindow();
+            let mut pid = 0;
+            GetWindowThreadProcessId(target, Some(&mut pid));
+            if pid == 0 || pid == std::process::id() || target == GetShellWindow() { return; }
+            if let Some(key) = self.native_key(target)
+                && GetForegroundWindow() == target
+                && PostMessageW(Some(target), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(key as isize)).is_ok()
+            {
+                return;
+            }
+            let commands: &[(&str, VIRTUAL_KEY)] = match self {
+                Self::File => &[("Novo", VK_N), ("Abrir…", VK_O), ("Salvar", VK_S)],
+                Self::Edit => &[("Desfazer", VK_Z), ("Recortar", VK_X), ("Copiar", VK_C), ("Colar", VK_V), ("Selecionar tudo", VK_A)],
+            };
+            let Ok(popup) = CreatePopupMenu() else { return };
+            for (i, &(name, key)) in commands.iter().enumerate() {
+                let text = format!("{}\tCtrl+{}", crate::i18n::tr(name), char::from(key.0 as u8));
+                let _ = AppendMenuW(popup, MF_STRING, i + 1, &HSTRING::from(text));
+            }
+            if GetForegroundWindow() != target || !SetForegroundWindow(owner).as_bool() {
+                let _ = DestroyMenu(popup);
+                return;
+            }
+            let choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_TOPALIGN | TPM_LEFTALIGN, anchor.x, anchor.y, None, owner, None).0;
+            let _ = DestroyMenu(popup);
+            let mut current_pid = 0;
+            GetWindowThreadProcessId(target, Some(&mut current_pid));
+            if GetForegroundWindow() != owner || current_pid != pid { return; }
+            let _ = SetForegroundWindow(target);
+            if GetForegroundWindow() == target && choice > 0
+                && let Some(&(_, key)) = commands.get(choice as usize - 1)
+            {
+                send_keys(&[VK_CONTROL, key]);
+            }
+        }
+    }
 }
 
 /// Pressiona as teclas em ordem e solta na ordem inversa.

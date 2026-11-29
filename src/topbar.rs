@@ -166,6 +166,7 @@ enum Kind {
     Folders,
     Network,
     Notifications,
+    AppMenu(crate::apps::WindowMenu),
     Peripheral(u64, peripherals::Icon),
 }
 
@@ -616,6 +617,17 @@ impl Bar {
                 }
                 items.push(Item { kind: Kind::Folders, l: 0.0, r: x + gw + pad, text });
             }
+            Module::AppMenus => {
+                let mut x = 0.0;
+                for menu in [crate::apps::WindowMenu::File, crate::apps::WindowMenu::Edit] {
+                    let label: Vec<u16> = crate::i18n::tr(menu.label()).encode_utf16().collect();
+                    if let Some(t) = self.text_layout(&label, &self.text_fmt, 120.0 * s) {
+                        let r = x + 2.0 * pad + Self::text_width(&t);
+                        items.push(Item { kind: Kind::AppMenu(menu), l: x, r, text: vec![(t, x + pad, 1.0)] });
+                        x = r + config::bar_gap() * s;
+                    }
+                }
+            }
             Module::Notifications => {
                 self.glyph_item(&mut items, 0.0, Kind::Notifications, &[(GLYPH_RINGER, 1.0)]);
             }
@@ -746,6 +758,8 @@ impl Bar {
                 excess -= e.icon.original().width() as f32 + 2.0 * config::bar_gap() * s;
                 collapsed = true;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::ActiveApp) {
+                excess -= mod_w(&mods.remove(i).2) + gap;
+            } else if let Some(i) = mods.iter().position(|m| m.1 == Module::AppMenus) {
                 excess -= mod_w(&mods.remove(i).2) + gap;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::Stats && Some(m.0) == tray_zone) {
                 excess -= mod_w(&mods.remove(i).2) + gap;
@@ -1143,7 +1157,7 @@ fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)
         Kind::Power => ("power", || Box::new(crate::power::PowerPanel { battery: true })),
         Kind::Folders => ("folders", || Box::new(crate::folders::FoldersPanel::new())),
         Kind::Network => ("network", || Box::new(crate::wifi::WifiPanel::new())),
-        Kind::Tray(_) | Kind::Desktop | Kind::Notifications | Kind::Keyboard | Kind::Peripheral(..) | Kind::Brand | Kind::ActiveApp => return None,
+        Kind::Tray(_) | Kind::Desktop | Kind::Notifications | Kind::AppMenu(_) | Kind::Keyboard | Kind::Peripheral(..) | Kind::Brand | Kind::ActiveApp => return None,
     })
 }
 
@@ -1467,6 +1481,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let hit = with_bar(hwnd, |b| b.hit(mouse_x(lp)).map(|k| (k, b.item_rect(k)))).flatten();
                 match hit {
                     Some((Kind::Tray(_), _)) => tray_click(hwnd, lp, TrayButton::Left),
+                    Some((Kind::AppMenu(menu), Some(rect))) => {
+                        menu.open(hwnd, POINT { x: rect.left, y: rect.bottom });
+                    }
                     Some((Kind::Notifications, _)) => crate::apps::open_notifications(),
                     Some((Kind::Desktop, _)) => crate::apps::show_desktop(),
                     Some((Kind::Brand, _)) => crate::settings::open(),

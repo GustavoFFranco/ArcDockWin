@@ -365,6 +365,7 @@ pub enum Module {
     Folders,
     Network,
     Notifications,
+    AppMenus,
     Peripheral(crate::peripherals::Icon),
 }
 
@@ -398,7 +399,7 @@ impl Zone {
 }
 
 impl Module {
-    pub const ALL: [Module; 18] = [
+    pub const ALL: [Module; 19] = [
         Module::Stats,
         Module::Clock,
         Module::Tray,
@@ -410,6 +411,7 @@ impl Module {
         Module::Power,
         Module::Brand,
         Module::ActiveApp,
+        Module::AppMenus,
         Module::Folders,
         Module::Network,
         Module::Notifications,
@@ -435,6 +437,7 @@ impl Module {
             Module::Folders => "folders",
             Module::Network => "network",
             Module::Notifications => "notifications",
+            Module::AppMenus => "app_menus",
             Module::Peripheral(icon) => icon.module_key(),
         }
     }
@@ -456,6 +459,7 @@ impl Module {
             Module::Folders => "Pastas",
             Module::Network => "Rede",
             Module::Notifications => "Notificações",
+            Module::AppMenus => "Arquivo e Editar",
             Module::Peripheral(icon) => icon.module_label(),
         }
     }
@@ -480,7 +484,7 @@ impl Module {
     fn default_slot(self) -> (Zone, u32) {
         match self {
             Module::Brand => (Zone::Left, 0),
-            Module::ActiveApp => (Zone::Left, 1),
+            Module::ActiveApp | Module::AppMenus => (Zone::Left, 1),
             Module::Folders => (Zone::Left, 2),
             Module::Stats => (Zone::Left, 3),
             Module::Clock => (Zone::Right, 3),
