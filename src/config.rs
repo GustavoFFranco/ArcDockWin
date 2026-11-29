@@ -308,6 +308,7 @@ pub enum Module {
     /// Bateria (glifo e %) e o menu de energia: bloquear, suspender, sair, reiniciar e
     /// desligar. Sem bateria, só o botão de energia.
     Power,
+    Peripheral(crate::peripherals::Icon),
 }
 
 /// Zona da barra: a ordem dos módulos vale dentro de cada uma.
@@ -340,7 +341,7 @@ impl Zone {
 }
 
 impl Module {
-    pub const ALL: [Module; 9] = [
+    pub const ALL: [Module; 13] = [
         Module::Stats,
         Module::Clock,
         Module::Tray,
@@ -350,6 +351,10 @@ impl Module {
         Module::Desktop,
         Module::Keyboard,
         Module::Power,
+        Module::Peripheral(crate::peripherals::Icon::Mouse),
+        Module::Peripheral(crate::peripherals::Icon::Headphones),
+        Module::Peripheral(crate::peripherals::Icon::Keyboard),
+        Module::Peripheral(crate::peripherals::Icon::Generic),
     ];
 
     fn key(self) -> &'static str {
@@ -363,6 +368,7 @@ impl Module {
             Module::Desktop => "desktop",
             Module::Keyboard => "keyboard",
             Module::Power => "power",
+            Module::Peripheral(icon) => icon.module_key(),
         }
     }
 
@@ -378,6 +384,7 @@ impl Module {
             Module::Desktop => "Mostrar área de trabalho",
             Module::Keyboard => "Idioma do teclado",
             Module::Power => "Bateria e energia",
+            Module::Peripheral(icon) => icon.module_label(),
         }
     }
 
@@ -390,6 +397,7 @@ impl Module {
             Module::Desktop => "Área de trabalho",
             Module::Keyboard => "Teclado",
             Module::Power => "Energia",
+            Module::Peripheral(icon) => icon.label(),
             m => m.label(),
         }
     }
@@ -399,7 +407,7 @@ impl Module {
         match self {
             Module::Stats => (Zone::Left, 0),
             Module::Clock => (Zone::Center, 0),
-            Module::Tray => (Zone::Right, 0),
+            Module::Tray | Module::Peripheral(_) => (Zone::Right, 0),
             Module::Control => (Zone::Right, 1),
             Module::Desktop => (Zone::Right, 2),
             // Depois da bandeja e antes da Central, como na barra de tarefas do Windows.
@@ -437,7 +445,7 @@ pub fn modules() -> Vec<Slot> {
         .map(|(i, m)| {
             let legacy_on = match m {
                 Module::Stats => legacy,
-                Module::Claude | Module::Codex => false,
+                Module::Claude | Module::Codex | Module::Peripheral(_) => false,
                 _ => true,
             };
             let (zone, order, on) = parse_slot(m, get(&format!("mod.{}", m.key())).as_deref(), legacy_on);
@@ -505,4 +513,17 @@ pub fn auto_update() -> bool {
 
 pub fn set_auto_update(on: bool) {
     set_flag("auto_update", on);
+}
+
+/// Preferência visual por endereço do periférico Bluetooth.
+pub fn peripheral_icon(address: u64) -> Option<crate::peripherals::Icon> {
+    let key = get(&format!("peripheral.icon.{address:012x}"))?;
+    crate::peripherals::Icon::ALL.into_iter().find(|i| i.module_key() == key)
+}
+
+pub fn set_peripheral_icon(address: u64, icon: Option<crate::peripherals::Icon>) {
+    set(
+        &format!("peripheral.icon.{address:012x}"),
+        icon.map_or("auto", crate::peripherals::Icon::module_key).into(),
+    );
 }

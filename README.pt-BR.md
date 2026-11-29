@@ -62,6 +62,18 @@ valor original volta logo depois, quando o ArcDockWin é fechado e também pelo 
   ocultos funciona como na barra de tarefas do Windows.
 - Se o Explorer reiniciar, a barra do topo reserva o espaço dela de novo, e janelas maximizadas não ficam por baixo.
 
+### Bateria de periféricos Bluetooth
+
+Em Configurações → Barra do topo, ligue **Mouse Bluetooth**, **Fones Bluetooth**, **Teclado Bluetooth**
+ou **Outros dispositivos Bluetooth**. Os módulos vêm desligados e podem ir para a esquerda, o centro
+ou a direita. Cada aparelho conectado mostra a porcentagem e um raio durante o carregamento, quando
+esses dados estão disponíveis. Clique no ícone para ver o nome, a bateria e o tipo de conexão Bluetooth.
+Use **Trocar ícone** para substituir o ícone automático desse aparelho.
+
+A leitura depende do que o acessório informa ao Windows ou expõe pelo serviço de bateria do Bluetooth LE.
+Um traço indica que a bateria não foi informada. Os módulos Bluetooth não cobrem receptores USB com
+protocolo proprietário.
+
 ### Painel Desempenho
 Clique no CPU/RAM da barra do topo para ver o uso de CPU, memória e GPU (com a memória de vídeo) e as temperaturas
 de CPU e GPU, com um botão para abrir o Gerenciador de Tarefas. GPU e temperatura só são lidas com o painel aberto.

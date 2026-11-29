@@ -6,12 +6,35 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  build:
+    if: "!startsWith(github.ref, 'refs/tags/v')"
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Compilar
+        run: cargo build --release --locked
+
+      - name: Disponibilizar executável
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArcDockWin-Windows
+          path: target/release/arcdockwin.exe
+          if-no-files-found: error
+
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

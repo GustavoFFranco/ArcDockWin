@@ -64,6 +64,18 @@ crashes.
   like on the Windows taskbar.
 - If Explorer restarts, the top bar reserves its space again, so maximized windows do not slide under it.
 
+### Bluetooth peripheral battery
+
+Enable **Bluetooth mouse**, **Bluetooth headphones**, **Bluetooth keyboard** or **Other Bluetooth devices**
+in Settings → Top bar. Each module starts off and can be moved to the left, centre or right. A connected
+device shows its battery percentage and a bolt while charging, when those readings are available.
+Click the icon for the device name, battery and Bluetooth connection type. Use **Change icon** to override
+the automatic icon for that device.
+
+Battery readings depend on what the accessory reports to Windows or exposes through Bluetooth LE Battery
+Service. A dash means no battery reading is available. USB receivers that use a proprietary connection
+are outside the scope of these Bluetooth modules.
+
 ### Performance panel
 Click CPU/RAM on the top bar to see CPU, memory and GPU usage (with video memory) and the CPU and GPU temperatures,
 plus a button to open Task Manager. GPU and temperature readings only run while the panel is open.

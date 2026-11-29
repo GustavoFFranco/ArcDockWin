@@ -21,6 +21,7 @@ mod media;
 mod minimize;
 mod panel;
 mod perf;
+mod peripherals;
 mod power;
 mod preview;
 mod render;

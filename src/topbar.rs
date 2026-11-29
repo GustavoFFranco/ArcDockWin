@@ -43,6 +43,7 @@ use windows_numerics::Vector2;
 use crate::config::{self, Module};
 use crate::glass;
 use crate::panel::{self, PanelContent};
+use crate::peripherals;
 use crate::status::{self, Audio};
 use crate::usage::Provider;
 
@@ -91,6 +92,7 @@ const TIMER_USAGE: usize = 7;
 /// Relê o layout de teclado do app em foco: o Win+Espaço e o Alt+Shift não avisam ninguém.
 const TIMER_KEYBOARD: usize = 8;
 const KEYBOARD_MS: u32 = 400;
+const TIMER_PERIPHERALS: usize = 9;
 /// Largura (px) de cada fatia do brilho do wallpaper.
 const LUMA_BUCKET: usize = 16;
 pub(crate) const GLYPH_CPU: u16 = 0xE950;
@@ -156,6 +158,7 @@ enum Kind {
     Keyboard,
     /// Bateria (glifo e %) ou só o botão de energia; o clique abre o menu de energia.
     Power,
+    Peripheral(u64, peripherals::Icon),
 }
 
 /// Glifo do botão de energia (PowerButton), no lugar da bateria quando não há uma.
@@ -614,6 +617,30 @@ impl Bar {
                     self.glyph_item(&mut items, 0.0, Kind::Power, &[(GLYPH_POWER, 1.0)]);
                 }
             },
+            Module::Peripheral(category) => {
+                let gw = GLYPH_W * s;
+                let mut x = 0.0;
+                for d in peripherals::devices().into_iter().filter(|d| d.category == category) {
+                    let icon = config::peripheral_icon(d.address).unwrap_or(category);
+                    let mut tx = x + pad + gw + 2.0 * s;
+                    let mut text = Vec::new();
+                    let value = d.percent.map_or_else(|| "–".into(), |p| format!("{p}%"));
+                    if let Some(t) = self.text_layout(&value.encode_utf16().collect::<Vec<_>>(), &self.text_fmt, 200.0) {
+                        let w = Self::text_width(&t);
+                        text.push((t, tx, 1.0));
+                        tx += w;
+                    }
+                    if d.charging == Some(true)
+                        && let Some(t) = self.text_layout(&[0xE945], &self.icon_fmt, gw)
+                    {
+                        text.push((t, tx + 2.0 * s, 1.0));
+                        tx += gw + 2.0 * s;
+                    }
+                    let r = tx + pad;
+                    items.push(Item { kind: Kind::Peripheral(d.address, icon), l: x, r, text });
+                    x = r;
+                }
+            }
             // Logo do provedor (desenhado em `redraw`) + % da sessão de 5 h.
             Module::Claude | Module::Codex => {
                 let p = if m == Module::Claude { Provider::Claude } else { Provider::Codex };
@@ -667,6 +694,15 @@ impl Bar {
                 collapsed = true;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::Stats && Some(m.0) == tray_zone) {
                 excess -= mod_w(&mods.remove(i).2) + gap;
+            } else if let Some(i) = mods.iter().rposition(|m| matches!(m.1, Module::Peripheral(_))) {
+                let (_, _, items) = &mut mods[i];
+                let previous = mod_w(items);
+                items.pop();
+                excess -= previous - mod_w(items);
+                if items.is_empty() {
+                    mods.remove(i);
+                    excess -= gap;
+                }
             } else {
                 break;
             }
@@ -770,8 +806,10 @@ impl Bar {
         }
         // Item cujo painel está aberto nesta barra fica realçado como no hover.
         let bar = self.rect;
-        let active =
-            self.items.iter().map(|it| it.kind).find(|&k| panel_for(k).is_some_and(|(key, _)| panel::is_open_in(key, bar)));
+        let active = self.items.iter().map(|it| it.kind).find(|&k| match k {
+            Kind::Peripheral(..) => self.item_rect(k).is_some_and(|r| panel::is_open_in(peripherals::PANEL_KEY, r)),
+            _ => panel_for(k).is_some_and(|(key, _)| panel::is_open_in(key, bar)),
+        });
         let highlighted = self.hot.or(active);
         if let Some((i, it)) = self.items.iter().enumerate().find(|(_, i)| Some(i.kind) == highlighted) {
             let hover = if item_light[i] { [0, 0, 0, 24] } else { [255, 255, 255, 36] };
@@ -791,11 +829,20 @@ impl Bar {
         }
         // Logos de uso na mesma tinta dos glifos do item (preto ou branco conforme o fundo).
         for (i, it) in self.items.iter().enumerate() {
-            let Kind::Usage(p) = it.kind else { continue };
-            let l = if app.is_some() { light } else { item_light[i] };
-            // Mesma opacidade dos glifos do CPU/RAM (0,75 da tinta).
-            let color = if l { [0, 0, 0, 168] } else { [255, 255, 255, 182] };
-            if let Some(logo) = crate::usage::logo(p, (14.0 * s).round() as u32, color) {
+            let l = item_light[i];
+            let size = (14.0 * s).round() as u32;
+            let logo = match it.kind {
+                Kind::Usage(p) => {
+                    let color = if l { [0, 0, 0, 168] } else { [255, 255, 255, 182] };
+                    crate::usage::logo(p, size, color)
+                }
+                Kind::Peripheral(_, icon) => {
+                    let color = if l { [0, 0, 0, 224] } else { [255, 255, 255, 242] };
+                    peripherals::draw_icon(icon, size, color)
+                }
+                _ => continue,
+            };
+            if let Some(logo) = logo {
                 let x = (it.l + PAD * s + (GLYPH_W * s - logo.width() as f32) / 2.0).round() as i32;
                 let y = ((h - 1.0 - logo.height() as f32) / 2.0).round() as i32;
                 pm.draw_pixmap(x, y, logo.as_ref(), &PixmapPaint::default(), id, None);
@@ -941,7 +988,7 @@ fn panel_for(kind: Kind) -> Option<(&'static str, fn() -> Box<dyn PanelContent>)
         Kind::Usage(Provider::Claude) => ("claude", || Box::new(crate::usage::UsagePanel::new(Provider::Claude))),
         Kind::Usage(Provider::Codex) => ("codex", || Box::new(crate::usage::UsagePanel::new(Provider::Codex))),
         Kind::Power => ("power", || Box::new(crate::power::PowerPanel { battery: true })),
-        Kind::Tray(_) | Kind::Desktop | Kind::Keyboard => return None,
+        Kind::Tray(_) | Kind::Desktop | Kind::Keyboard | Kind::Peripheral(..) => return None,
     })
 }
 
@@ -997,10 +1044,31 @@ pub fn settings_changed() {
     update_usage();
     update_keyboard();
     update_battery();
+    configure_peripherals();
+    peripherals_changed();
+}
+
+pub fn peripherals_changed() {
     for_bars(|b| {
         b.relayout();
         b.redraw();
     });
+}
+
+fn peripheral_modules_on() -> bool {
+    config::modules().iter().any(|s| s.on && matches!(s.module, Module::Peripheral(_)))
+}
+
+fn configure_peripherals() {
+    let hwnd = MAIN.get();
+    if peripheral_modules_on() {
+        unsafe { SetTimer(Some(hwnd), TIMER_PERIPHERALS, peripherals::REFRESH_MS, None) };
+        peripherals::refresh(hwnd);
+    } else {
+        unsafe { let _ = KillTimer(Some(hwnd), TIMER_PERIPHERALS); }
+        peripherals::reset();
+        panel::notify(peripherals::WM_PERIPHERALS, 0);
+    }
 }
 
 /// Relê a bateria e, se o nível ou a tomada mudou, refaz as barras.
@@ -1208,6 +1276,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         }
                         update_keyboard();
                     }
+                    Some((Kind::Peripheral(address, _), Some(rect))) => {
+                        if let Some(d) = peripherals::devices().into_iter().find(|d| d.address == address) {
+                            panel::toggle(peripherals::PANEL_KEY, rect, || Box::new(peripherals::DevicePanel::new(d)));
+                            peripherals::refresh(MAIN.get());
+                        }
+                    }
                     // Fora do borrow da barra: abrir o painel ativa outra janela.
                     // O painel abre no monitor do item (rect em coordenadas de tela).
                     Some((kind, Some(rect))) => {
@@ -1262,6 +1336,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     }
                     TIMER_USAGE => update_usage(),
                     TIMER_KEYBOARD => update_keyboard(),
+                    TIMER_PERIPHERALS => peripherals::refresh(hwnd),
                     TIMER_REBUILD => {
                         let _ = KillTimer(Some(hwnd), TIMER_REBUILD);
                         rebuild();
@@ -1308,8 +1383,25 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 panel::notify(msg, wp.0);
                 LRESULT(0)
             }
-            crate::bluetooth::WM_BT_RADIO
-            | crate::bluetooth::WM_BT_PANEL
+            peripherals::WM_PERIPHERALS => {
+                if peripherals::apply_refresh() {
+                    peripherals_changed();
+                    panel::notify(msg, 0);
+                }
+                LRESULT(0)
+            }
+            crate::bluetooth::WM_BT_RADIO => {
+                if wp.0 == 1 {
+                    peripherals::reset();
+                    peripherals_changed();
+                    panel::notify(peripherals::WM_PERIPHERALS, 0);
+                } else if peripheral_modules_on() {
+                    peripherals::refresh(MAIN.get());
+                }
+                panel::notify(msg, wp.0);
+                LRESULT(0)
+            }
+            crate::bluetooth::WM_BT_PANEL
             | crate::wifi::WM_WIFI
             | crate::control::WM_UPDATE => {
                 panel::notify(msg, wp.0);
@@ -1359,6 +1451,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // Volta da suspensão ou mudança na energia: relógio e bateria na hora.
                 update_clock();
                 update_battery();
+                if peripheral_modules_on() {
+                    peripherals::refresh(hwnd);
+                }
                 panel::notify(crate::control::TICK, 0);
                 LRESULT(1)
             }
@@ -1556,6 +1651,7 @@ pub fn create() {
         update_keyboard();
         update_battery();
         crate::bluetooth::watch(hwnd);
+        configure_peripherals();
         // Eventos de janela (foco, minimizar, mover, maximizar) relêem a cor do app.
         let hooks = [
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND),
@@ -1589,6 +1685,7 @@ pub fn destroy() {
     bars.into_iter().for_each(remove);
     AUDIO.with(|a| *a.borrow_mut() = None);
     USAGE.with(|u| *u.borrow_mut() = None);
+    peripherals::reset();
     KEYBOARD_SEEN.set((0, 0));
     KEYBOARD.with_borrow_mut(String::clear);
     MAIN.set(HWND(std::ptr::null_mut()));
