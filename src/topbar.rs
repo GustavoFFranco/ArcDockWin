@@ -838,9 +838,10 @@ impl Bar {
         let item_light: Vec<bool> = self
             .items
             .iter()
-            .map(|it| match app {
-                _ if translucent || app.is_some() => light,
-                None => self.wall_light(it.l, it.r).unwrap_or(light),
+            .map(|it| if translucent || app.is_some() {
+                light
+            } else {
+                self.wall_light(it.l, it.r).unwrap_or(light)
             })
             .collect();
         let s = self.scale;
