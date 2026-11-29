@@ -10,9 +10,12 @@ use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus,
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CM_Get_DevNode_PropertyW,
-    CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_Locate_DevNodeW, CR_SUCCESS,
+    CM_Get_DevNode_Status, DN_STARTED, CR_BUFFER_SMALL, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_Locate_DevNodeW, CR_SUCCESS,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROPTYPE};
+use windows::Win32::Devices::Properties::{
+    DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_CompatibleIds, DEVPROP_TYPE_BYTE,
+    DEVPROP_TYPE_STRING, DEVPROP_TYPE_STRING_LIST, DEVPROPTYPE,
+};
 use windows::Win32::Foundation::{DEVPROPKEY, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::{GUID, PCWSTR, w};
@@ -65,7 +68,7 @@ impl Icon {
 
     pub fn module_label(self) -> &'static str {
         match self {
-            Self::Mouse => "Mouse Bluetooth",
+            Self::Mouse => "Mouse (Bluetooth ou USB)",
             Self::Headphones => "Fones Bluetooth",
             Self::Keyboard => "Teclado Bluetooth",
             Self::Generic => "Outros dispositivos Bluetooth",
@@ -93,6 +96,19 @@ pub struct Device {
     pub charging: Option<bool>,
 }
 
+impl Device {
+    pub fn is_usb(&self) -> bool {
+        !self.classic && !self.le
+    }
+}
+
+pub fn clear_bluetooth() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut devices) = DEVICES.lock() {
+        devices.retain(Device::is_usb);
+    }
+}
+
 static BUSY: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
 static PENDING: Mutex<Option<(usize, Vec<Device>)>> = Mutex::new(None);
@@ -113,11 +129,12 @@ pub fn refresh(hwnd: HWND) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
+    let show_mouse = config::module_on(config::Module::Peripheral(Icon::Mouse));
     let hwnd = hwnd.0 as isize;
     let generation = GENERATION.load(Ordering::Relaxed);
     let worker = std::thread::Builder::new().name("peripheral-battery".into()).spawn(move || {
         bluetooth::mta();
-        let devices = load_connected();
+        let devices = load_connected(show_mouse);
         if let Ok(mut pending) = PENDING.lock() {
             *pending = Some((generation, devices));
         }
@@ -143,7 +160,7 @@ pub fn apply_refresh() -> bool {
     true
 }
 
-fn load_connected() -> Vec<Device> {
+fn load_connected(show_mouse: bool) -> Vec<Device> {
     let connected = BluetoothConnectionStatus::Connected;
     let mut devices = BTreeMap::new();
     for info in bluetooth::find_all(BluetoothDevice::GetDeviceSelectorFromConnectionStatus(connected)) {
@@ -181,16 +198,23 @@ fn load_connected() -> Vec<Device> {
         }
         le_devices.push((address, d));
     }
-    if devices.is_empty() {
-        return Vec::new();
-    }
 
-    for enumerator in [w!("BTHENUM"), w!("BTHLE")] {
-        for (address, percent) in pnp_levels(enumerator) {
-            if let Some(device) = devices.get_mut(&address) {
-                device.percent.get_or_insert(percent);
-            }
+
+    if !devices.is_empty() {
+        for enumerator in [w!("BTHENUM"), w!("BTHLE")] {
+            visit_nodes(enumerator, |id, node| {
+                if let Some(device) = bluetooth_address(id).and_then(|address| devices.get_mut(&address)) {
+                    device.percent = device.percent.or_else(|| node_battery(node));
+                }
+            });
         }
+    }
+    if show_mouse {
+        visit_nodes(w!("USB"), |id, node| {
+            if let Some(mouse) = usb_mouse(id, node) {
+                devices.insert(mouse.address, mouse);
+            }
+        });
     }
     for (address, d) in le_devices {
         if let Some(device) = devices.get_mut(&address) {
@@ -202,44 +226,80 @@ fn load_connected() -> Vec<Device> {
     devices.into_values().collect()
 }
 
-/// Associa os nós Bluetooth aos dispositivos pelo endereço no ID (nomes podem se repetir).
-fn pnp_levels(enumerator: PCWSTR) -> Vec<(u64, u8)> {
+// O nó principal usa DEV_<MAC>. O serviço de áudio HFP usa o endereço no fim
+// da instância, antes de _C00000000 (o GUID do serviço também contém 12 hex).
+fn bluetooth_address(id: &str) -> Option<u64> {
+    let mut parts = id.split('\\');
+    parts.next()?;
+    let hardware = parts.next()?;
+    let instance = parts.next()?;
+    let hex = hardware.strip_prefix("DEV_").or_else(|| {
+        let (remote, suffix) = instance.rsplit('&').next()?.split_once('_')?;
+        suffix.starts_with('C').then_some(remote)
+    })?;
+    (hex.len() == 12).then(|| u64::from_str_radix(hex, 16).ok()).flatten()
+}
+
+fn visit_nodes(enumerator: PCWSTR, mut visit: impl FnMut(&str, u32)) {
     let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
     unsafe {
         let mut len = 0;
         if CM_Get_Device_ID_List_SizeW(&mut len, enumerator, flags) != CR_SUCCESS {
-            return Vec::new();
+            return;
         }
         let mut ids = vec![0; len as usize];
         if CM_Get_Device_ID_ListW(enumerator, &mut ids, flags) != CR_SUCCESS {
-            return Vec::new();
+            return;
         }
-        let mut levels = Vec::new();
-        let mut start = 0;
-        for end in ids.iter().enumerate().filter_map(|(i, &c)| (c == 0).then_some(i)) {
-            if start == end {
-                break;
-            }
-            let node_id = String::from_utf16_lossy(&ids[start..end]).to_ascii_uppercase();
-            let id = PCWSTR(ids[start..].as_ptr());
-            start = end + 1;
-            let Some(address) = node_id.split('\\').nth(1)
-                .and_then(|part| part.strip_prefix("DEV_"))
-                .filter(|part| part.len() == 12)
-                .and_then(|part| u64::from_str_radix(part, 16).ok()) else { continue };
+        for raw in ids.split(|&c| c == 0).take_while(|raw| !raw.is_empty()) {
             let mut node = 0;
-            if CM_Locate_DevNodeW(&mut node, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS {
-                continue;
-            }
-            let (mut ty, mut value, mut size) = (DEVPROPTYPE::default(), 0u8, 1u32);
-            if CM_Get_DevNode_PropertyW(node, &WINDOWS_BATTERY, &mut ty, Some(&mut value), &mut size, 0) == CR_SUCCESS
-                && ty == DEVPROP_TYPE_BYTE && size == 1 && value <= 100
-            {
-                levels.push((address, value));
+            // A lista original termina cada ID com NUL e continua viva durante a chamada.
+            if CM_Locate_DevNodeW(&mut node, PCWSTR(raw.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS {
+                visit(&String::from_utf16_lossy(raw).to_ascii_uppercase(), node);
             }
         }
-        levels
     }
+}
+
+fn node_battery(node: u32) -> Option<u8> {
+    let (mut ty, mut value, mut size) = (DEVPROPTYPE::default(), 0u8, 1u32);
+    let result = unsafe { CM_Get_DevNode_PropertyW(node, &WINDOWS_BATTERY, &mut ty, Some(&mut value), &mut size, 0) };
+    (result == CR_SUCCESS && ty == DEVPROP_TYPE_BYTE && size == 1 && value <= 100).then_some(value)
+}
+
+fn string_property(node: u32, key: &DEVPROPKEY, expected: DEVPROPTYPE) -> Option<String> {
+    let (mut ty, mut size) = (DEVPROPTYPE::default(), 0);
+    unsafe {
+        if CM_Get_DevNode_PropertyW(node, key, &mut ty, None, &mut size, 0) != CR_BUFFER_SMALL {
+            return None;
+        }
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        if CM_Get_DevNode_PropertyW(node, key, &mut ty, Some(buf.as_mut_ptr().cast()), &mut size, 0) != CR_SUCCESS
+            || ty != expected {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf[..size as usize / 2]).trim_end_matches('\0').to_owned())
+    }
+}
+
+fn usb_mouse(id: &str, node: u32) -> Option<Device> {
+    let compatibles = string_property(node, &DEVPKEY_Device_CompatibleIds, DEVPROP_TYPE_STRING_LIST)?;
+    if !compatibles.split('\0').any(|s| s.eq_ignore_ascii_case(r"USB\Class_03&SubClass_01&Prot_02")) {
+        return None;
+    }
+    let (mut status, mut problem) = (Default::default(), Default::default());
+    if unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) } != CR_SUCCESS
+        || status.0 & DN_STARTED.0 == 0 || problem.0 != 0 {
+        return None;
+    }
+    // Chave persistente para o ícone; o bit alto separa USB dos endereços Bluetooth de 48 bits.
+    let key = id.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
+    let name = string_property(node, &DEVPKEY_Device_BusReportedDeviceDesc, DEVPROP_TYPE_STRING)
+        .filter(|s| !s.is_empty()).unwrap_or_else(|| "Mouse USB".into());
+    Some(Device {
+        address: key | (1 << 63), category: Icon::Mouse, name, classic: false, le: false,
+        percent: None, charging: None,
+    })
 }
 
 fn read_characteristic(service: &GattDeviceService, uuid: GUID) -> Option<DataReader> {
@@ -384,7 +444,7 @@ impl PanelContent for DevicePanel {
             (true, true) => "Bluetooth clássico e LE",
             (true, false) => "Bluetooth clássico",
             (false, true) => "Bluetooth LE",
-            _ => "Bluetooth",
+            _ => "USB",
         };
         let battery = d.percent.map_or_else(|| "Não informada".into(), |p| format!("{p}%"));
         let charge = match d.charging {
@@ -394,7 +454,7 @@ impl PanelContent for DevicePanel {
         };
         let mut widgets = vec![
             Widget::Title(if d.name.is_empty() { tr("Dispositivo Bluetooth") } else { d.name.clone() }),
-            Widget::Text(format!("{} · {}", tr("Conectado"), tr(connection))),
+            Widget::Text(format!("{} · {}", tr(if connection == "USB" { "Interface de mouse ativa" } else { "Conectado" }), tr(connection))),
             Widget::Meter {
                 glyph: 0xE850,
                 label: "Bateria do dispositivo".into(),

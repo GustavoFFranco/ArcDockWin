@@ -671,7 +671,7 @@ impl Bar {
                     let icon = config::peripheral_icon(d.address).unwrap_or(category);
                     let mut tx = x + pad + gw + 2.0 * s;
                     let mut text = Vec::new();
-                    let value = d.percent.map_or_else(|| "–".into(), |p| format!("{p}%"));
+                    let value = d.percent.map_or_else(|| if d.is_usb() { "USB".into() } else { "–".into() }, |p| format!("{p}%"));
                     if let Some(t) = self.text_layout(&value.encode_utf16().collect::<Vec<_>>(), &self.text_fmt, 200.0) {
                         let w = Self::text_width(&t);
                         text.push((t, tx, 1.0));
@@ -1587,7 +1587,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             crate::bluetooth::WM_BT_RADIO => {
                 if wp.0 == 1 {
-                    peripherals::reset();
+                    peripherals::clear_bluetooth();
                     peripherals_changed();
                     panel::notify(peripherals::WM_PERIPHERALS, 0);
                 } else if peripheral_modules_on() {
