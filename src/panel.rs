@@ -1194,8 +1194,14 @@ impl Panel {
         };
 
         // Imagem (RGBA) centrada em (cx, cy); a DIB é BGRA, então troca vermelho e azul.
-        let draw_icon = |pm: &mut PixmapMut, icon: &Pixmap, cx: f32, cy: f32| {
-            let mut c = icon.clone();
+        let themed_icons = crate::config::theme_icons();
+        let panel_light = pal.ink[0] < 0.5;
+        let draw_icon = |pm: &mut PixmapMut, icon: &Pixmap, cx: f32, cy: f32, light: bool| {
+            let mut c = if themed_icons {
+                crate::icon_theme::monochrome(icon, light)
+            } else {
+                icon.clone()
+            };
             for px in c.data_mut().chunks_exact_mut(4) {
                 px.swap(0, 2);
             }
@@ -1305,7 +1311,7 @@ impl Panel {
                     let sx = switch(&mut pm, tf, &pal, right - inset, y + wh / 2.0, s, *on);
                     let mut tx = left + inset;
                     if let Some(icon) = icon {
-                        draw_icon(&mut pm, icon, tx + 10.0 * s, y + wh / 2.0);
+                        draw_icon(&mut pm, icon, tx + 10.0 * s, y + wh / 2.0, panel_light);
                         tx += 30.0 * s;
                     }
                     texts.push(mk(t, Font::Body, [tx, y, sx - tx - inset, wh], DWRITE_TEXT_ALIGNMENT_LEADING, pal.ink));
@@ -1361,7 +1367,7 @@ impl Panel {
                         let tx = left + inset;
                         let cx = tx + (gap - 16.0 * s) / 2.0;
                         if let Some(icon) = &it.icon {
-                            draw_icon(&mut pm, icon, cx, ry + rh / 2.0);
+                            draw_icon(&mut pm, icon, cx, ry + rh / 2.0, !sel && panel_light);
                         } else if it.glyph != 0 {
                             let gf = if *big { Font::IconLarge } else { Font::Icon };
                             texts.push(mk(&glyph(it.glyph), gf, [cx - 14.0 * s, ry, 28.0 * s, rh], DWRITE_TEXT_ALIGNMENT_CENTER, ink));
@@ -1426,7 +1432,7 @@ impl Panel {
                         let cy = y + (i / cols) as f32 * cell;
                         let k = 2.0 * s;
                         zones.push(Zone { x: cx + k, y: cy + k, w: cell - 2.0 * k, h: cell - 2.0 * k, radius: 6.0 * s, kind: ZoneKind::Click(*iid) });
-                        draw_icon(&mut pm, icon, cx + cell / 2.0, cy + cell / 2.0);
+                        draw_icon(&mut pm, icon, cx + cell / 2.0, cy + cell / 2.0, panel_light);
                     }
                 }
                 Widget::Cards(cards) => {
@@ -1562,7 +1568,7 @@ impl Panel {
                     let by = y + (wh - bs) / 2.0;
                     fill(&mut pm, left + inset, by, bs, bs, 8.0 * s, pal.control);
                     match image.and_then(|f| f((22.0 * s).round() as u32, pal.ink.map(|c| (c * 255.0).round() as u8))) {
-                        Some(img) => draw_icon(&mut pm, &img, left + inset + bs / 2.0, by + bs / 2.0),
+                        Some(img) => draw_icon(&mut pm, &img, left + inset + bs / 2.0, by + bs / 2.0, panel_light),
                         None => texts.push(mk(&glyph(*g), Font::IconLarge, [left + inset, by, bs, bs], DWRITE_TEXT_ALIGNMENT_CENTER, pal.ink)),
                     }
                     let tx = left + inset + bs + 10.0 * s;
@@ -1580,7 +1586,8 @@ impl Panel {
                     let by = y + (wh - bs) / 2.0;
                     fill(&mut pm, left + inset, by, bs, bs, 8.0 * s, pal.control);
                     let ink = if *level == 0 { pal.ink } else { rgba(color) };
-                    texts.push(mk(&glyph(*g), Font::Icon, [left + inset, by, bs, bs], DWRITE_TEXT_ALIGNMENT_CENTER, ink));
+                    let icon_ink = if themed_icons { pal.ink } else { ink };
+                    texts.push(mk(&glyph(*g), Font::Icon, [left + inset, by, bs, bs], DWRITE_TEXT_ALIGNMENT_CENTER, icon_ink));
                     let l = left + inset + bs + 10.0 * s;
                     let vw = (r - l) * 0.45;
                     texts.push(mk(label, Font::Body, [l, y + 5.0 * s, r - l - vw, 20.0 * s], DWRITE_TEXT_ALIGNMENT_LEADING, pal.ink));
@@ -2306,7 +2313,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 LRESULT(0)
             }
-            WM_SETTINGCHANGE => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
                 // Pode ser a troca de tema claro/escuro.
                 with_panel(|p| p.redraw());
                 DefWindowProcW(hwnd, msg, wp, lp)

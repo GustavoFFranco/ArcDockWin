@@ -50,7 +50,7 @@ pub struct App {
     /// Identifica o app ao casar com as janelas abertas.
     pub key: String,
     pub pinned: bool,
-    pub icon: Option<Pixmap>,
+    pub icon: Option<crate::icon_theme::Icon>,
     /// Janelas abertas do app, na ordem em que apareceram.
     pub windows: Vec<HWND>,
     /// Separador depois deste app (linha `---` no pinned.txt; só nos fixados).
@@ -95,7 +95,7 @@ pub fn load_pinned(icon_size: i32) -> Vec<App> {
         source: START.to_string(),
         key: START.to_string(),
         pinned,
-        icon: load_icon(START, icon_size),
+        icon: load_icon(START, icon_size).map(crate::icon_theme::Icon::new),
         windows: Vec::new(),
         sep_after: false,
     };
@@ -126,7 +126,7 @@ pub fn load_pinned(icon_size: i32) -> Vec<App> {
         }
         apps.push(App {
             key: source_key(line),
-            icon: load_icon(line, icon_size),
+            icon: load_icon(line, icon_size).map(crate::icon_theme::Icon::new),
             source: line.to_string(),
             pinned: true,
             windows: Vec::new(),
@@ -398,7 +398,7 @@ fn icon_override(source: &str) -> Option<String> {
 /// Recarrega os ícones de todos os apps (o arquivo de ícones trocados mudou).
 pub fn reload_icons(apps: &mut [App], size: i32) {
     for app in apps.iter_mut() {
-        app.icon = load_icon(&app.source, size);
+        app.icon = load_icon(&app.source, size).map(crate::icon_theme::Icon::new);
     }
 }
 
@@ -541,7 +541,7 @@ pub fn refresh(apps: &mut Vec<App>, icon_size: i32) -> bool {
 
     for key in order {
         if let Some((source, windows)) = groups.remove(&key) {
-            let icon = load_icon(&source, icon_size);
+            let icon = load_icon(&source, icon_size).map(crate::icon_theme::Icon::new);
             // Abertos não fixados vão para o fim (antes do Iniciar, se ele estiver na ponta).
             let at = apps.iter().position(|a| a.source == START && !a.pinned).unwrap_or(apps.len());
             apps.insert(at, App {

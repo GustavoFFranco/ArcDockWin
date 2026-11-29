@@ -76,6 +76,14 @@ Battery readings depend on what the accessory reports to Windows or exposes thro
 Service. A dash means no battery reading is available. USB receivers that use a proprietary connection
 are outside the scope of these Bluetooth modules.
 
+### Icons follow the Windows theme
+
+By default, icons drawn by ArcDockWin use black ink in the Windows light theme and white
+ink in the dark theme. The Dock, top bar, tray, launcher and window previews update without
+restarting. Turn off **Black and white icons** under **Settings → Dock appearance** to restore
+the previous colours. Media covers, live window thumbnails and the executable icon in File
+Explorer keep their original images.
+
 ### Bar style, date and folders
 
 In **Settings → Top bar**, choose the current or translucent style, current or outline system
@@ -205,7 +213,7 @@ Everything lives in `%APPDATA%\ArcDockWin\`:
 | `pinned.txt` | Apps pinned to the dock, one path per line (you can edit it by hand). |
 | `icons.txt` | Per-app icon overrides (`name.exe=C:\path\icon.ico`), see below. |
 | `colors.db` | Each app's colour on the top bar and which tray icons are visible (SQLite). |
-| `settings.txt` | Options from the Settings window (`key=value`, e.g. `icon_size=48`, `mod.clock=center,0,on`). Missing keys use the defaults. `tray_color=1` (no UI yet) keeps the app colors in tray icons instead of grayscale. |
+| `settings.txt` | Options from the Settings window (`key=value`, e.g. `icon_size=48`, `mod.clock=center,0,on`). Missing keys use the defaults. With `theme_icons=0`, `tray_color=1` keeps the app colors in tray icons instead of grayscale. |
 | `animation.txt` | Minimize animation: `enabled=1` or `0`, `effect=genie` or `scale`. |
 
 ### Known limitations

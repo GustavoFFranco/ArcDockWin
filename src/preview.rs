@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, GdiAlphaBlend,
     CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FillRect, GetMonitorInfoW, HBRUSH, HGDIOBJ,
     InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
@@ -27,12 +28,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DrawIconEx, GCLP_HICON, GCLP_HICONSM, GetClassLongPtrW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GCLP_HICON, GCLP_HICONSM, GetClassLongPtrW,
     GetCursorPos, GetWindowRect, GetWindowTextW, HICON, HWND_TOPMOST, ICON_BIG, ICON_SMALL2, IDC_ARROW, IsWindow,
     KillTimer, LoadCursorW, MA_NOACTIVATE, RegisterClassW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SendMessageTimeoutW, SetTimer, SetWindowPos, ShowWindow, SW_HIDE, WM_ERASEBKGND, WM_GETICON, WM_LBUTTONUP,
     WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP, DI_NORMAL,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_POPUP,
 };
 use windows::core::w;
 
@@ -70,6 +71,7 @@ struct Tile {
     /// Em coordenadas do cliente.
     rect: RECT,
     thumb: isize,
+    icon: Option<crate::icon_theme::Icon>,
 }
 
 struct State {
@@ -346,7 +348,10 @@ fn show(t: &Target) {
             let (c, r) = (i as i32 % cols, i as i32 / cols);
             let left = px(PAD) + c * (px(TILE_W) + px(GAP));
             let top = px(PAD) + r * (tile_h + px(GAP));
-            tiles.push(Tile { win, rect: RECT { left, top, right: left + px(TILE_W), bottom: top + tile_h }, thumb: 0 });
+            let icon = window_icon(win)
+                .and_then(|h| crate::tray::render_icon(h, px(16) as u32))
+                .map(crate::icon_theme::Icon::new);
+            tiles.push(Tile { win, rect: RECT { left, top, right: left + px(TILE_W), bottom: top + tile_h }, thumb: 0, icon });
         }
 
         with(|s| {
@@ -478,6 +483,9 @@ unsafe fn paint(hwnd: HWND) {
                 let _ = DeleteObject(HGDIOBJ(b.0));
             };
 
+            let icon_sz = px(16);
+            let icon_buffer = crate::panel::Buffer::new(icon_sz, icon_sz);
+            let themed = crate::config::theme_icons();
             for (i, tile) in s.tiles.iter().enumerate() {
                 if s.hot == Some(i) {
                     round(hot, &tile.rect, px(RADIUS));
@@ -485,11 +493,20 @@ unsafe fn paint(hwnd: HWND) {
                 round(slot, &thumb_area(&tile.rect, s.scale), px(6));
 
                 // Ícone do app + título.
-                let icon_sz = px(16);
                 let icon_x = tile.rect.left + px(TILE_PAD);
                 let icon_y = tile.rect.top + (px(TITLE_H) - icon_sz) / 2;
-                if let Some(icon) = window_icon(tile.win) {
-                    let _ = DrawIconEx(mem, icon_x, icon_y, icon, icon_sz, icon_sz, 0, None, DI_NORMAL);
+                if let (Some(icon), Some(buf)) = (&tile.icon, &icon_buffer) {
+                    let src = icon.variant(themed, s.light).data();
+                    let bits = std::slice::from_raw_parts_mut(buf.bits, src.len());
+                    for (out, rgba) in bits.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                        out.copy_from_slice(&[rgba[2], rgba[1], rgba[0], rgba[3]]);
+                    }
+                    let blend = BLENDFUNCTION {
+                        BlendOp: AC_SRC_OVER as u8, BlendFlags: 0,
+                        SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    let _ = GdiAlphaBlend(mem, icon_x, icon_y, icon_sz, icon_sz, buf.memdc, 0, 0, icon_sz, icon_sz, blend);
+                    let _ = windows::Win32::Graphics::Gdi::GdiFlush();
                 }
                 let mut title = title_of(tile.win);
                 let mut tr = RECT {
@@ -527,6 +544,15 @@ fn lp_xy(lp: LPARAM) -> (i32, i32) {
     ((lp.0 & 0xffff) as i16 as i32, ((lp.0 >> 16) & 0xffff) as i16 as i32)
 }
 
+pub fn theme_changed() {
+    with(|s| {
+        s.light = crate::light_theme();
+        if s.open {
+            unsafe { let _ = InvalidateRect(Some(s.hwnd), None, false); }
+        }
+    });
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -539,6 +565,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_ERASEBKGND => LRESULT(1),
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+                theme_changed();
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_MOUSEMOVE => {
                 let (x, y) = lp_xy(lp);

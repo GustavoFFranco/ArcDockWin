@@ -52,6 +52,14 @@ fn name(e: &topbar::TrayEntry) -> String {
     if exe.is_empty() { "Ícone".into() } else { exe.trim_end_matches(".exe").into() }
 }
 
+fn image(icon: &crate::icon_theme::Icon) -> tiny_skia::Pixmap {
+    if crate::config::theme_icons() || crate::config::tray_color() {
+        icon.original().clone()
+    } else {
+        icon.grayscale().clone()
+    }
+}
+
 impl PanelContent for Overflow {
     fn width(&self) -> f32 {
         if self.edit { 300.0 } else { 196.0 }
@@ -65,12 +73,12 @@ impl PanelContent for Overflow {
                 id: SHOW + i as u32,
                 text: name(&e),
                 on: e.shown,
-                icon: Some(e.icon),
+                icon: Some(image(&e.icon)),
             }));
             return out;
         }
         let hidden: Vec<_> =
-            list.into_iter().enumerate().filter(|(_, e)| !e.visible).map(|(i, e)| (ICON + i as u32, e.icon)).collect();
+            list.into_iter().enumerate().filter(|(_, e)| !e.visible).map(|(i, e)| (ICON + i as u32, image(&e.icon))).collect();
         let mut out = vec![Widget::Heading { text: "Bandeja".into(), buttons: vec![(glyph::SETTINGS, EDIT)] }];
         if hidden.is_empty() {
             out.push(Widget::Text("Nenhum ícone oculto. Escolha na engrenagem quais saem da barra.".into()));

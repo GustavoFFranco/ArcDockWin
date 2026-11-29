@@ -6,6 +6,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: [test/theme-icons]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -23,6 +24,9 @@ jobs:
 
       - name: Compilar
         run: cargo build --release --locked
+
+      - name: Testar conversão dos ícones
+        run: cargo test --locked icon_theme::tests
 
       - name: Disponibilizar executável
         uses: actions/upload-artifact@v4

@@ -58,8 +58,8 @@ impl Stacks {
     pub fn reload_icons(&mut self) {
         let downloads = downloads_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let trash = if self.trash_full { "user-trash-full" } else { "user-trash" };
-        self.items[0].icon = themed("folder-download", &downloads, self.icon_size);
-        self.items[1].icon = themed(trash, TRASH_SHELL, self.icon_size);
+        self.items[0].icon = themed("folder-download", &downloads, self.icon_size).map(crate::icon_theme::Icon::new);
+        self.items[1].icon = themed(trash, TRASH_SHELL, self.icon_size).map(crate::icon_theme::Icon::new);
     }
 
     /// Lixeira mudou de vazia para cheia (ou o contrário), ou os ícones do tema mudaram.

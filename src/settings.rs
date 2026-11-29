@@ -63,6 +63,7 @@ enum Opt {
     IconSize,
     Radius,
     Opacity,
+    ThemeIcons,
     Padding,
     Gap,
     Margin,
@@ -148,6 +149,7 @@ struct Win {
     hwnd: HWND,
     scale: f32,
     text: Text,
+    title_icon: Option<(bool, u32, crate::icon_theme::WindowIcon)>,
     buf: Option<Buffer>,
     page: usize,
     scroll: i32,
@@ -263,6 +265,13 @@ fn toggle(o: Opt) {
         Opt::Trash => {
             config::set_show_trash(!config::show_trash());
             crate::apply_settings(false);
+        }
+        Opt::ThemeIcons => {
+            config::set_theme_icons(!config::theme_icons());
+            crate::apply_settings(false);
+            crate::topbar::settings_changed();
+            crate::panel::refresh();
+            crate::preview::theme_changed();
         }
         Opt::TaskbarMode => crate::set_taskbar_mode(!config::taskbar_mode()),
         Opt::TopbarEnabled => crate::set_topbar_enabled(!config::topbar_enabled()),
@@ -476,6 +485,7 @@ fn blocks(page: usize) -> Vec<Block> {
                     slider(Opt::Padding, "Espaço entre os ícones e a borda"),
                     slider(Opt::Gap, "Espaço entre os ícones"),
                     slider(Opt::Margin, "Distância da borda da tela"),
+                    Row::Toggle(Opt::ThemeIcons, "Ícones em preto e branco", config::theme_icons()),
                 ]),
                 Block::Card(vec![Row::ToggleSub(
                     Opt::TaskbarMode,
@@ -583,7 +593,33 @@ fn block_height(block: &Block, row_height: f32, gap: f32) -> f32 {
 }
 
 impl Win {
+    fn update_title_icon(&mut self) {
+        let enabled = config::theme_icons();
+        let light = crate::light_theme();
+        let size = (32.0 * self.scale).round() as u32;
+        if !enabled && self.title_icon.is_none()
+            || enabled && self.title_icon.as_ref().is_some_and(|(l, px, _)| *l == light && *px == size)
+        {
+            return;
+        }
+
+        unsafe {
+            let base = HICON(GetClassLongPtrW(self.hwnd, GCLP_HICON) as *mut _);
+            let next = if enabled {
+                crate::icon_theme::WindowIcon::from_asset(base, size, light).map(|i| (light, size, i))
+            } else {
+                None
+            };
+            let icon = next.as_ref().map_or(base, |(_, _, i)| i.handle());
+            for which in [ICON_SMALL, ICON_BIG] {
+                let _ = SendMessageW(self.hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.0 as isize)));
+            }
+            self.title_icon = next;
+        }
+    }
+
     fn redraw(&mut self) {
+        self.update_title_icon();
         let mut rc = RECT::default();
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rc);
@@ -1061,6 +1097,7 @@ pub fn open() {
             hwnd,
             scale,
             text,
+            title_icon: None,
             buf: None,
             page: 0,
             scroll: 0,
@@ -1262,7 +1299,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 with_win(|w| w.redraw());
                 LRESULT(0)
             }
-            WM_SETTINGCHANGE => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
                 // Pode ser a troca de tema claro/escuro.
                 apply_theme(hwnd);
                 with_win(|w| w.redraw());

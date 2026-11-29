@@ -15,6 +15,7 @@ mod folders;
 mod glass;
 mod guard;
 mod i18n;
+mod icon_theme;
 mod keyboard;
 mod launcher;
 mod log;
@@ -1094,22 +1095,13 @@ fn start_tray() {
         let icons = tray::icons()
             .into_iter()
             .filter_map(|t| {
-                let mut icon = t.icon.or_else(|| tiny_skia::Pixmap::new(px, px))?;
-                if !config::tray_color() {
-                    grayscale(&mut icon);
-                }
+                let icon = t.icon.or_else(|| tiny_skia::Pixmap::new(px, px))?;
                 let shown = colordb::tray_shown(&t.key).unwrap_or(true);
+                let icon = icon_theme::Icon::new(icon);
                 Some(topbar::TrayEntry { icon, tip: t.tip, key: t.key, shown, visible: shown })
             })
             .collect();
         topbar::set_tray(icons);
-    }
-    /// Tons de cinza (alfa pré-multiplicado: a média ponderada continua válida).
-    fn grayscale(p: &mut tiny_skia::Pixmap) {
-        for c in p.data_mut().chunks_exact_mut(4) {
-            let y = (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32).round() as u8;
-            c[..3].fill(y);
-        }
     }
     fn clicked(index: usize, button: topbar::TrayButton, anchor: POINT) {
         let b = match button {
@@ -1604,7 +1596,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 context_menu(hwnd, target, anchor);
                 LRESULT(0)
             }
-            WM_SETTINGCHANGE => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
                 // Tema claro/escuro ou cor de destaque mudou: refaz as cores do dock.
                 with_dock(hwnd, |d| {
                     d.theme = Theme::new(light_theme(), accent_color());

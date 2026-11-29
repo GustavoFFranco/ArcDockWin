@@ -74,6 +74,14 @@ A leitura depende do que o acessório informa ao Windows ou expõe pelo serviço
 Um traço indica que a bateria não foi informada. Os módulos Bluetooth não cobrem receptores USB com
 protocolo proprietário.
 
+### Ícones acompanham o tema do Windows
+
+Por padrão, os ícones desenhados pelo ArcDockWin usam tinta preta no tema claro e branca no
+tema escuro. Dock, barra superior, bandeja, lançador e prévias acompanham a troca sem reiniciar.
+Desligue **Ícones em preto e branco** em **Configurações → Aparência do Dock** para recuperar
+as cores anteriores. Capas de mídia, miniaturas de janelas e o ícone do executável no Explorador
+mantêm as imagens originais.
+
 ### Estilo da barra, data e pastas
 
 Em **Configurações → Barra do topo**, escolha o estilo atual ou translúcido, os ícones do sistema
@@ -205,7 +213,7 @@ Tudo fica em `%APPDATA%\ArcDockWin\`:
 | `pinned.txt` | Apps fixados na dock, um caminho por linha (pode editar à mão). |
 | `icons.txt` | Ícones trocados por app (`nome.exe=C:\caminho\icone.ico`), veja abaixo. |
 | `colors.db` | Cor de cada app na barra do topo e quais ícones da bandeja ficam visíveis (SQLite). |
-| `settings.txt` | Opções da janela de Configurações (`chave=valor`, ex.: `icon_size=48`, `mod.clock=center,0,on`). Chave ausente usa o padrão. `tray_color=1` (ainda sem opção na janela) mantém as cores dos apps nos ícones da bandeja em vez de cinza. |
+| `settings.txt` | Opções da janela de Configurações (`chave=valor`, ex.: `icon_size=48`, `mod.clock=center,0,on`). Chave ausente usa o padrão. Com `theme_icons=0`, `tray_color=1` mantém as cores dos apps nos ícones da bandeja em vez de cinza. |
 | `animation.txt` | Animação ao minimizar: `enabled=1` ou `0`, `effect=genie` ou `scale`. |
 
 ### Limitações conhecidas

@@ -60,6 +60,7 @@ pub struct Theme {
     /// Pontinhos do app em foco: cor de destaque do Windows.
     accent: [u8; 4],
     pub light: bool,
+    theme_icons: bool,
 }
 
 impl Theme {
@@ -72,7 +73,7 @@ impl Theme {
             // Vidro escuro clássico (o brilho "sheen" fica zerado por padrão).
             ([40, 40, 44, alpha], [255, 255, 255, 58], [255, 255, 255, 210], [255, 255, 255, 60], [0, 0, 0, 0])
         };
-        Self { tint, border, dot, divider, sheen, accent: accent.unwrap_or(dot), light }
+        Self { tint, border, dot, divider, sheen, accent: accent.unwrap_or(dot), light, theme_icons: crate::config::theme_icons() }
     }
 }
 
@@ -202,8 +203,8 @@ pub fn draw(
         let y = icon_bottom - slot.size;
         let y = y - lift * y.min(slot.size * 0.5);
         match &app.icon {
-            // O ícone como ele é, ocupando o espaço do app (sem caixa por trás).
             Some(icon) => {
+                let icon = icon.variant(theme.theme_icons, theme.light);
                 let (iw, ih) = (icon.width() as f32, icon.height() as f32);
                 let s = slot.size / iw.max(ih);
                 let ox = sx + (slot.size - iw * s) / 2.0;
@@ -213,7 +214,12 @@ pub fn draw(
             }
             None => {
                 if let Some(p) = rounded_rect(sx, y, slot.size, slot.size, slot.size * 0.22) {
-                    pm.fill_path(&p, &solid([120, 120, 128, 220]), FillRule::Winding, id, None);
+                    let ink = if theme.theme_icons {
+                        if theme.light { [0, 0, 0, 170] } else { [255, 255, 255, 200] }
+                    } else {
+                        [120, 120, 128, 220]
+                    };
+                    pm.fill_path(&p, &solid(ink), FillRule::Winding, id, None);
                 }
             }
         }

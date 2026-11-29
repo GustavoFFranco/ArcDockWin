@@ -255,6 +255,15 @@ pub fn set_clock_24h(on: bool) {
     set_flag("clock_24h", on);
 }
 
+/// Por padrão, usa tinta preta no tema claro e branca no tema escuro.
+pub fn theme_icons() -> bool {
+    flag("theme_icons")
+}
+
+pub fn set_theme_icons(on: bool) {
+    set_flag("theme_icons", on);
+}
+
 /// Ícones da bandeja com as cores do app (`tray_color=1`); o padrão é tons de cinza.
 pub fn tray_color() -> bool {
     get("tray_color").is_some_and(|v| v == "1")

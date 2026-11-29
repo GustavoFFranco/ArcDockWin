@@ -47,6 +47,12 @@ ArcDockWin 會讀取 Windows 使用者的 UI 顯示語言，內建葡萄牙文�
 讀值取決於裝置提供給 Windows 或透過 Bluetooth LE 電池服務回報的資料。短橫線表示無電量資料。
 使用專有協定的 USB 接收器不適用於這些藍牙模組。
 
+### 圖示隨 Windows 佈景主題切換
+
+ArcDockWin 繪製的圖示預設在淺色模式顯示黑色，在深色模式顯示白色。Dock、選單列、系統匣、
+啟動器與視窗預覽都會即時更新。在「設定 → Dock 外觀」關閉「黑白圖示」即可還原原本的配色。
+媒體封面、視窗縮圖及檔案總管中的執行檔圖示仍使用原圖。
+
 ### 選單列樣式、日期與資料夾
 
 在「設定 → 頂端選單列」可選擇原有或半透明樣式、原有或外框圖示，以及精簡或縮寫日期。
@@ -148,7 +154,7 @@ spotify.exe=C:\Icones\MacTahoe\apps\spotify.ico
 
 ## 設定與還原
 
-ArcDockWin 的使用者設定位於 `%APPDATA%\ArcDockWin\`：`pinned.txt` 管理 Dock 固定項目，`icons.txt` 管理自訂圖示，`colors.db` 儲存選單列 App 色彩與系統匣顯示選項，`settings.txt` 儲存設定視窗的選項（`tray_color=1` 目前沒有介面選項，可讓系統匣圖示保留 App 原本的顏色而非灰階），`animation.txt` 儲存最小化動畫（`enabled=1|0`、`effect=genie|scale`）。
+ArcDockWin 的使用者設定位於 `%APPDATA%\ArcDockWin\`：`pinned.txt` 管理 Dock 固定項目，`icons.txt` 管理自訂圖示，`colors.db` 儲存選單列 App 色彩與系統匣顯示選項，`settings.txt` 儲存設定視窗的選項（設定 `theme_icons=0` 後，`tray_color=1` 可讓系統匣圖示保留 App 原本的顏色而非灰階），`animation.txt` 儲存最小化動畫（`enabled=1|0`、`effect=genie|scale`）。
 
 已知限制：自繪標題列的 App 以啟發式方式偵測最小化按鈕，可能沒有動畫（Win+↓ 與 Dock 圖示仍有動畫）；溫度讀取取決於硬體與驅動程式。
 

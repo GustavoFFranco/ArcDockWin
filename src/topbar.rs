@@ -58,7 +58,7 @@ pub enum TrayButton {
 /// Ícone da bandeja (já em tons de cinza e no tamanho certo, ~16 px × escala).
 #[derive(Clone)]
 pub struct TrayEntry {
-    pub icon: Pixmap,
+    pub icon: crate::icon_theme::Icon,
     pub tip: String,
     /// Chave no banco (`exe#uid`).
     pub key: String,
@@ -581,7 +581,7 @@ impl Bar {
             Module::Tray if !self.tray.is_empty() => {
                 let mut x = self.glyph_item(&mut items, 0.0, Kind::Overflow, &[(panel::glyph::CHEVRON_DOWN, 0.8)]);
                 for (i, e) in self.tray.iter().enumerate().filter(|(_, e)| e.visible) {
-                    let r = x + e.icon.width() as f32 + 2.0 * TRAY_PAD * s;
+                    let r = x + e.icon.original().width() as f32 + 2.0 * TRAY_PAD * s;
                     items.push(Item { kind: Kind::Tray(i), l: x, r, text: Vec::new() });
                     x = r;
                 }
@@ -737,7 +737,7 @@ impl Bar {
         while excess > 0.0 {
             if let Some(e) = self.tray.iter_mut().rev().find(|e| e.visible).filter(|_| tray_zone.is_some()) {
                 e.visible = false;
-                excess -= e.icon.width() as f32 + 2.0 * TRAY_PAD * s;
+                excess -= e.icon.original().width() as f32 + 2.0 * TRAY_PAD * s;
                 collapsed = true;
             } else if let Some(i) = mods.iter().position(|m| m.1 == Module::ActiveApp) {
                 excess -= mod_w(&mods.remove(i).2) + gap;
@@ -819,17 +819,24 @@ impl Bar {
         // Com app maximizado embaixo: fundo sólido na cor dele, sem linha, tinta pelo contraste.
         // 10% mais escura que o app, para separar barra e app.
         let translucent = config::bar_translucent();
+        let theme_icons = config::theme_icons();
+        let windows_light = crate::light_theme();
         let app = self.app_color.filter(|_| !translucent).map(|c| c.map(|v| (v as f32 * 0.9).round() as u8));
         let light = match app {
+            _ if theme_icons => windows_light,
             Some([r, g, b]) => 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 150.0,
-            None => crate::light_theme(),
+            None => windows_light,
         };
         let ink = if light { [0.0, 0.0, 0.0, 0.88] } else { [1.0, 1.0, 1.0, 0.95] };
         // Sobre o app: fundo sólido na cor dele. Área de trabalho: transparente
         // (alfa 1 para continuar recebendo cliques).
         let tint = match app {
-            None if translucent && light => [241, 247, 252, 186],
-            None if translucent => [17, 34, 47, 197],
+            Some(rgb) if theme_icons => {
+                let [r, g, b] = crate::icon_theme::contrasting_background(rgb, light);
+                [r, g, b, 255]
+            },
+            None if (translucent || theme_icons) && light => [241, 247, 252, 186],
+            None if translucent || theme_icons => [17, 34, 47, 197],
             Some([r, g, b]) => [r, g, b, 255],
             None => [0, 0, 0, 1],
         };
@@ -838,7 +845,7 @@ impl Bar {
         let item_light: Vec<bool> = self
             .items
             .iter()
-            .map(|it| if translucent || app.is_some() {
+            .map(|it| if translucent || theme_icons || app.is_some() {
                 light
             } else {
                 self.wall_light(it.l, it.r).unwrap_or(light)
@@ -872,10 +879,16 @@ impl Bar {
                 pm.fill_path(&p, &solid(hover), FillRule::Winding, id, None);
             }
         }
-        for it in &self.items {
+        let tray_color = config::tray_color();
+        for (index, it) in self.items.iter().enumerate() {
             if let Kind::Tray(i) = it.kind
                 && let Some(icon) = self.tray.get(i).map(|e| &e.icon)
             {
+                let icon = if theme_icons || tray_color {
+                    icon.variant(theme_icons, item_light[index])
+                } else {
+                    icon.grayscale()
+                };
                 let x = ((it.l + it.r - icon.width() as f32) / 2.0).round() as i32;
                 let y = ((h - 1.0 - icon.height() as f32) / 2.0).round() as i32;
                 pm.draw_pixmap(x, y, icon.as_ref(), &PixmapPaint::default(), id, None);
@@ -1615,7 +1628,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 LRESULT(0)
             }
-            WM_SETTINGCHANGE => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
                 // Pode ser a troca de tema claro/escuro ou de wallpaper.
                 with_bar(hwnd, |b| {
                     b.wall_since = None;
