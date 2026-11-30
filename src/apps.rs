@@ -580,6 +580,14 @@ fn window_app(hwnd: HWND, procs: &mut HashMap<u32, String>) -> Option<(String, S
     Some((key, path))
 }
 
+pub fn window_app_name(hwnd: HWND) -> Option<String> {
+    let (key, source) = window_app(hwnd, &mut HashMap::new())?;
+    if key == "explorer.exe" {
+        return Some(crate::i18n::tr("Explorador"));
+    }
+    Some(display_name(&source))
+}
+
 fn window_aumid(hwnd: HWND) -> Option<String> {
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
@@ -697,7 +705,8 @@ fn process_path(pid: u32) -> String {
 /// fechado na bandeja (ex.: WhatsApp), o clique no dock não fazia nada.
 fn store_app_id(path: &str) -> Option<String> {
     const DIR: &str = "\\windowsapps\\";
-    let i = path.to_lowercase().find(DIR)? + DIR.len();
+    // A posição precisa apontar para os mesmos bytes no caminho original.
+    let i = path.to_ascii_lowercase().find(DIR)? + DIR.len();
     let (folder, exe) = path[i..].split_once('\\')?;
     // Pasta do pacote: <Nome>_<Versão>_<Arquitetura>_<Recurso>_<IdDoEditor>.
     let parts: Vec<&str> = folder.split('_').collect();
@@ -1228,7 +1237,7 @@ mod tests {
 
     #[test]
     fn store_app_id_reads_the_package_manifest() {
-        let root = std::env::temp_dir().join(format!("arcdock-test-{}", std::process::id())).join("WindowsApps");
+        let root = std::env::temp_dir().join(format!("arcdock-test-İ-{}", std::process::id())).join("WindowsApps");
         let pkg = root.join("5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(

@@ -46,14 +46,24 @@ pub fn clock() -> (String, u32) {
             false => format!("{h}:{:02}{sec} {}", t.wMinute, if pm { "PM" } else { "AM" }),
         }
     };
-    let date = if zh {
+    let abbreviated = crate::config::clock_abbreviated();
+    let weekday = t.wDayOfWeek as usize % 7;
+    let month = (t.wMonth as usize + 11) % 12;
+    let date = if zh && abbreviated {
+        const D: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
+        format!("{}月{}日（週{}）", t.wMonth, t.wDay, D[weekday])
+    } else if zh {
         format!("{}月{}日", t.wMonth, t.wDay)
     } else if crate::i18n::is_english() {
         const D: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
         const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        format!("{} {} {}", D[t.wDayOfWeek as usize % 7], M[(t.wMonth as usize + 11) % 12], t.wDay)
+        let separator = if abbreviated { "," } else { "" };
+        format!("{}{separator} {} {}", D[weekday], M[month], t.wDay)
+    } else if abbreviated {
+        const D: [&str; 7] = ["Dom.", "Seg.", "Ter.", "Qua.", "Qui.", "Sex.", "Sáb."];
+        format!("{} {} de {}.", D[weekday], t.wDay, MONTHS[month])
     } else {
-        format!("{} {} {}", DAYS[t.wDayOfWeek as usize % 7], t.wDay, MONTHS[(t.wMonth as usize + 11) % 12])
+        format!("{} {} {}", DAYS[weekday], t.wDay, MONTHS[month])
     };
     let text = if crate::config::clock_date() { format!("{date}  {time}") } else { time };
     // Um pouco depois da virada, para não acordar ainda no minuto (segundo) anterior.

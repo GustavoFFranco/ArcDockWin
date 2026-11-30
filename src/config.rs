@@ -260,6 +260,41 @@ pub fn tray_color() -> bool {
     get("tray_color").is_some_and(|v| v == "1")
 }
 
+/// Opções visuais da barra. Arquivos antigos mantêm o formato e o estilo anteriores.
+pub fn clock_abbreviated() -> bool {
+    get("clock_abbreviated").as_deref() == Some("1")
+}
+
+pub fn set_clock_abbreviated(on: bool) {
+    set_flag("clock_abbreviated", on);
+}
+
+pub fn bar_translucent() -> bool {
+    get("bar_translucent").as_deref() == Some("1")
+}
+
+pub fn set_bar_translucent(on: bool) {
+    set_flag("bar_translucent", on);
+}
+
+pub fn bar_outline_icons() -> bool {
+    get("bar_outline_icons").as_deref() == Some("1")
+}
+
+pub fn set_bar_outline_icons(on: bool) {
+    set_flag("bar_outline_icons", on);
+}
+
+pub fn shortcut_folders() -> Option<Vec<String>> {
+    serde_json::from_str(&get("shortcut_folders")?).ok()
+}
+
+pub fn set_shortcut_folders(folders: &[String]) {
+    if let Ok(value) = serde_json::to_string(folders) {
+        set("shortcut_folders", value);
+    }
+}
+
 /// Segundos no relógio (desligado por padrão: atualiza a cada minuto).
 pub fn clock_seconds() -> bool {
     get("clock_seconds").is_some_and(|v| v == "1")
@@ -308,6 +343,11 @@ pub enum Module {
     /// Bateria (glifo e %) e o menu de energia: bloquear, suspender, sair, reiniciar e
     /// desligar. Sem bateria, só o botão de energia.
     Power,
+    Brand,
+    ActiveApp,
+    Folders,
+    Network,
+    Peripheral(crate::peripherals::Icon),
 }
 
 /// Zona da barra: a ordem dos módulos vale dentro de cada uma.
@@ -340,7 +380,7 @@ impl Zone {
 }
 
 impl Module {
-    pub const ALL: [Module; 9] = [
+    pub const ALL: [Module; 17] = [
         Module::Stats,
         Module::Clock,
         Module::Tray,
@@ -350,6 +390,14 @@ impl Module {
         Module::Desktop,
         Module::Keyboard,
         Module::Power,
+        Module::Brand,
+        Module::ActiveApp,
+        Module::Folders,
+        Module::Network,
+        Module::Peripheral(crate::peripherals::Icon::Mouse),
+        Module::Peripheral(crate::peripherals::Icon::Headphones),
+        Module::Peripheral(crate::peripherals::Icon::Keyboard),
+        Module::Peripheral(crate::peripherals::Icon::Generic),
     ];
 
     fn key(self) -> &'static str {
@@ -363,6 +411,11 @@ impl Module {
             Module::Desktop => "desktop",
             Module::Keyboard => "keyboard",
             Module::Power => "power",
+            Module::Brand => "brand",
+            Module::ActiveApp => "active_app",
+            Module::Folders => "folders",
+            Module::Network => "network",
+            Module::Peripheral(icon) => icon.module_key(),
         }
     }
 
@@ -378,6 +431,11 @@ impl Module {
             Module::Desktop => "Mostrar área de trabalho",
             Module::Keyboard => "Idioma do teclado",
             Module::Power => "Bateria e energia",
+            Module::Brand => "Ícone do ArcDockWin",
+            Module::ActiveApp => "Aplicativo ativo",
+            Module::Folders => "Pastas",
+            Module::Network => "Rede",
+            Module::Peripheral(icon) => icon.module_label(),
         }
     }
 
@@ -390,6 +448,9 @@ impl Module {
             Module::Desktop => "Área de trabalho",
             Module::Keyboard => "Teclado",
             Module::Power => "Energia",
+            Module::Brand => "ArcDockWin",
+            Module::ActiveApp => "App ativo",
+            Module::Peripheral(icon) => icon.label(),
             m => m.label(),
         }
     }
@@ -397,9 +458,13 @@ impl Module {
     /// Zona e ordem padrão: o layout de antes dos módulos.
     fn default_slot(self) -> (Zone, u32) {
         match self {
-            Module::Stats => (Zone::Left, 0),
-            Module::Clock => (Zone::Center, 0),
-            Module::Tray => (Zone::Right, 0),
+            Module::Brand => (Zone::Left, 0),
+            Module::ActiveApp => (Zone::Left, 1),
+            Module::Folders => (Zone::Left, 2),
+            Module::Stats => (Zone::Left, 3),
+            Module::Clock => (Zone::Right, 3),
+            Module::Network => (Zone::Right, 0),
+            Module::Tray | Module::Peripheral(_) => (Zone::Right, 0),
             Module::Control => (Zone::Right, 1),
             Module::Desktop => (Zone::Right, 2),
             // Depois da bandeja e antes da Central, como na barra de tarefas do Windows.
@@ -437,7 +502,7 @@ pub fn modules() -> Vec<Slot> {
         .map(|(i, m)| {
             let legacy_on = match m {
                 Module::Stats => legacy,
-                Module::Claude | Module::Codex => false,
+                Module::Claude | Module::Codex | Module::Peripheral(_) => false,
                 _ => true,
             };
             let (zone, order, on) = parse_slot(m, get(&format!("mod.{}", m.key())).as_deref(), legacy_on);
@@ -505,4 +570,17 @@ pub fn auto_update() -> bool {
 
 pub fn set_auto_update(on: bool) {
     set_flag("auto_update", on);
+}
+
+/// Preferência visual por endereço do periférico Bluetooth.
+pub fn peripheral_icon(address: u64) -> Option<crate::peripherals::Icon> {
+    let key = get(&format!("peripheral.icon.{address:012x}"))?;
+    crate::peripherals::Icon::ALL.into_iter().find(|i| i.module_key() == key)
+}
+
+pub fn set_peripheral_icon(address: u64, icon: Option<crate::peripherals::Icon>) {
+    set(
+        &format!("peripheral.icon.{address:012x}"),
+        icon.map_or("auto", crate::peripherals::Icon::module_key).into(),
+    );
 }
