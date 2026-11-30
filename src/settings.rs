@@ -1084,7 +1084,14 @@ pub fn open_folders() {
     open();
     with_win(|w| {
         w.page = FOLDERS_PAGE;
-        w.scroll = 0;
+        // Na disposição larga não há páginas: as pastas ficam na terceira coluna,
+        // depois de Data e hora. Leva essa seção ao início da área visível.
+        let wide = w.buf.as_ref().is_some_and(|b| b.w as f32 / w.scale >= WIDE);
+        w.scroll = if wide && config::topbar_enabled() {
+            (34.0 + clock_blocks().iter().map(|b| block_height(b, ROW_COMPACT, 9.0)).sum::<f32>()) as i32
+        } else {
+            0
+        };
         w.hot = None;
         w.focus = None;
         w.redraw();
@@ -1278,3 +1285,4 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
     }
 }
+
