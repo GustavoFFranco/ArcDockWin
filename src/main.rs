@@ -1122,6 +1122,31 @@ fn start_tray() {
 
 /// Inicia com o Windows (opção das Configurações): ligado, grava o caminho deste exe em
 /// HKCU\...\Run (só se mudou); desligado, apaga o valor.
+fn trusted_autostart_path(exe: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+    let mut system_dir = [0u16; 32768];
+    let len = unsafe { GetSystemDirectoryW(Some(&mut system_dir)) } as usize;
+    if len == 0 || len >= system_dir.len() {
+        return false;
+    }
+    let powershell = std::path::PathBuf::from(String::from_utf16_lossy(&system_dir[..len]))
+        .join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let source = include_str!("../icons/IconesTahoe.ps1");
+    let Some((_, source)) = source.split_once("function Test-TrustedScriptPath") else { return false };
+    let Some((function, _)) = source.split_once("function Get-Index") else { return false };
+    let script = format!(
+        "function Test-TrustedScriptPath{function}\nif (Test-TrustedScriptPath $env:ARCDOCK_AUTOSTART_PATH) {{ exit 0 }} else {{ exit 1 }}"
+    );
+    std::process::Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("ARCDOCK_AUTOSTART_PATH", exe)
+        .creation_flags(0x0800_0000)
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 pub fn autostart() {
     let key = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
     if !config::autostart() {
@@ -1131,6 +1156,11 @@ pub fn autostart() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
+    if !trusted_autostart_path(&exe) {
+        unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, w!("ArcDockWin")); }
+        log::line("início automático desativado: o caminho do executável não passou na verificação de permissões");
+        return;
+    }
     let value: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
     let mut buf = [0u16; 1024];
     let mut size = size_of_val(&buf) as u32;
@@ -1838,3 +1868,4 @@ unsafe fn teardown() {
     glass::shutdown();
     log::line("saída limpa");
 }
+
