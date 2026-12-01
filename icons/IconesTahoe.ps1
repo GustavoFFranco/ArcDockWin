@@ -1,4 +1,4 @@
-﻿﻿param([switch]$Testar, [switch]$Instalar, [switch]$Desinstalar, [switch]$Restaurar)
+﻿param([switch]$Testar, [switch]$Instalar, [switch]$Desinstalar, [switch]$Restaurar)
 # Ícones Tahoe: aplica os ícones do MacTahoe em atalhos, pastas, discos, Lixeira e Este Computador.
 # Fica na bandeja; reaplica de X em X horas (pega apps novos e atalhos recriados por atualizações).
 
@@ -58,6 +58,45 @@ $ExplorerFolders = @(
 )
 
 function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+
+# A tarefa executa este arquivo no próximo logon. Recusa caminhos que outra conta
+# possa alterar, inclusive diretórios ancestrais e pontos de redirecionamento.
+function Test-TrustedScriptPath([string]$Path) {
+  $trusted = @(
+    [Security.Principal.WindowsIdentity]::GetCurrent().User.Value,
+    'S-1-5-18',       # LocalSystem
+    'S-1-5-32-544',   # Administradores
+    'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' # TrustedInstaller
+  )
+  $replace = [Security.AccessControl.FileSystemRights]::Delete -bor
+           [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+           [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+           [Security.AccessControl.FileSystemRights]::TakeOwnership
+  try {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    while ($null -ne $item) {
+      if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+      $acl = Get-Acl -LiteralPath $item.FullName -ErrorAction Stop
+      $sddl = $acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+      if (-not $sddl.Contains('D:') -or $sddl.Contains('NO_ACCESS_CONTROL')) { return $false }
+      $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+      if ($owner -notin $trusted) { return $false }
+      $write = $replace
+      if ($item -is [IO.FileInfo]) { $write = $write -bor [Security.AccessControl.FileSystemRights]::Write }
+      $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+      if ($rules.Count -eq 0) { return $false }
+      foreach ($rule in $rules) {
+        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
+            ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -eq 0 -and
+            ($rule.FileSystemRights -band $write) -ne 0 -and $rule.IdentityReference.Value -notin $trusted) {
+          return $false
+        }
+      }
+      if ($item -is [IO.FileInfo]) { $item = $item.Directory } else { $item = $item.Parent }
+    }
+    return $true
+  } catch { return $false }
+}
 
 function Get-Index {
   $idx = @{}
@@ -248,6 +287,9 @@ if ((Test-Admin) -and !$Instalar) {
 }
 if ($Instalar) {
   $ErrorActionPreference = 'Stop'
+  if (-not (Test-TrustedScriptPath $PSCommandPath)) {
+    throw 'Instalação recusada: coloque o tema em uma pasta protegida contra alterações por outras contas e execute novamente.'
+  }
   $oldTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction SilentlyContinue
   if ($oldTask -and $oldTask.State -eq 'Running') {
     Stop-ScheduledTask -InputObject $oldTask
@@ -323,3 +365,4 @@ Aplicar-Agora
 [Windows.Forms.Application]::Run()
 $tray.Dispose()
 $mutex.ReleaseMutex()
+
