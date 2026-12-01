@@ -6,7 +6,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: [test/theme-icons]
+    branches: [test/theme-icons, build/arcdock-051-seguranca]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -19,8 +19,10 @@ jobs:
     if: "!startsWith(github.ref, 'refs/tags/v')"
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
 
       - name: Compilar
         run: cargo build --release --locked
@@ -29,21 +31,19 @@ jobs:
         run: cargo test --locked icon_theme::tests
 
       - name: Disponibilizar executável
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ArcDockWin-Windows
           path: target/release/arcdockwin.exe
           if-no-files-found: error
 
-  release:
+  release-build:
     if: startsWith(github.ref, 'refs/tags/v')
     env:
       RELEASE_TAG: ${{ github.ref_name }}
-    permissions:
-      contents: write
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Conferir versão
         shell: pwsh
@@ -53,7 +53,9 @@ jobs:
             throw "A tag $env:RELEASE_TAG não bate com a versão do Cargo.toml ($version)"
           }
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
 
       - name: Compilar
         run: cargo build --release --locked
@@ -67,9 +69,30 @@ jobs:
           Copy-Item icons\*.ps1 "$dir\icons"
           Compress-Archive -Path "$dir\*" -DestinationPath "ArcDockWin-$env:RELEASE_TAG.zip"
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-files
+          path: |
+            target/release/arcdockwin.exe
+            ArcDockWin-*.zip
+          if-no-files-found: error
+
+  release:
+    needs: release-build
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: release-files
       - name: Criar release (rascunho)
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create $env:RELEASE_TAG --draft --title "ArcDockWin $env:RELEASE_TAG" --generate-notes
-          target/release/arcdockwin.exe ArcDockWin-$env:RELEASE_TAG.zip
+          release-files/target/release/arcdockwin.exe release-files/ArcDockWin-$env:RELEASE_TAG.zip
+
