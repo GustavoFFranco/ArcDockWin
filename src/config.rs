@@ -287,7 +287,7 @@ pub fn set_clock_abbreviated(on: bool) {
 }
 
 pub fn bar_translucent() -> bool {
-    get("bar_translucent").as_deref() == Some("1")
+    flag("bar_translucent")
 }
 
 pub fn set_bar_translucent(on: bool) {
@@ -610,3 +610,4 @@ pub fn set_peripheral_icon(address: u64, icon: Option<crate::peripherals::Icon>)
         icon.map_or("auto", crate::peripherals::Icon::module_key).into(),
     );
 }
+

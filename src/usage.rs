@@ -19,9 +19,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Networking::WinHttp::{
-    INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER,
+    INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_REDIRECTS,
+    WINHTTP_FLAG_SECURE, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -346,7 +347,7 @@ fn fetch_claude(dir: &Path) -> Fetched {
         return (plan, Err(p.expired()));
     }
     let headers = format!("Authorization: Bearer {token}\r\nanthropic-beta: oauth-2025-04-20\r\nAccept: application/json\r\n");
-    let resp = http_get(w!("api.anthropic.com"), w!("/api/oauth/usage"), &headers);
+    let resp = https_get(w!("api.anthropic.com"), w!("/api/oauth/usage"), &headers, false);
     (plan, reply(p, resp, claude_limits))
 }
 
@@ -407,7 +408,7 @@ fn fetch_codex(dir: &Path) -> Fetched {
     if let Some(acc) = t["account_id"].as_str() {
         headers += &format!("ChatGPT-Account-Id: {acc}\r\n");
     }
-    let resp = http_get(w!("chatgpt.com"), w!("/backend-api/wham/usage"), &headers);
+    let resp = https_get(w!("chatgpt.com"), w!("/backend-api/wham/usage"), &headers, false);
     let plan = resp
         .as_ref()
         .filter(|r| r.0 == 200)
@@ -442,6 +443,10 @@ fn capitalize(s: &str) -> String {
 
 /// GET HTTPS; (status, corpo) ou `None` sem conexão.
 pub(crate) fn http_get(host: PCWSTR, path: PCWSTR, headers: &str) -> Option<(u32, Vec<u8>)> {
+    https_get(host, path, headers, true)
+}
+
+fn https_get(host: PCWSTR, path: PCWSTR, headers: &str, follow_redirects: bool) -> Option<(u32, Vec<u8>)> {
     struct Handle(*mut core::ffi::c_void);
     impl Drop for Handle {
         fn drop(&mut self) {
@@ -456,6 +461,13 @@ pub(crate) fn http_get(host: PCWSTR, path: PCWSTR, headers: &str) -> Option<(u32
         let _ = WinHttpSetTimeouts(session.0, 5000, 5000, 10000, 10000);
         let conn = ok(WinHttpConnect(session.0, host, INTERNET_DEFAULT_HTTPS_PORT, 0))?;
         let req = ok(WinHttpOpenRequest(conn.0, w!("GET"), path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        if !follow_redirects {
+            WinHttpSetOption(
+                Some(req.0),
+                WINHTTP_OPTION_DISABLE_FEATURE,
+                Some(&WINHTTP_DISABLE_REDIRECTS.to_ne_bytes()),
+            ).ok()?;
+        }
         let headers: Vec<u16> = headers.encode_utf16().collect();
         WinHttpSendRequest(req.0, (!headers.is_empty()).then_some(&headers[..]), None, 0, 0, 0).ok()?;
         WinHttpReceiveResponse(req.0, std::ptr::null_mut()).ok()?;
@@ -984,3 +996,4 @@ mod tests {
         assert!(warning.contains("20:00"), "{warning}");
     }
 }
+

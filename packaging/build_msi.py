@@ -7,8 +7,8 @@ from pathlib import Path
 import msilib as msi
 from msilib import schema, sequence
 
-VERSION = "0.5.1"
-PRODUCT = "{9F750670-EAEA-4DA0-B80D-BECB8385F516}"
+VERSION = "0.5.2"
+PRODUCT = "{2577C2D0-A31F-485B-91E6-20024D88A8B6}"
 UPGRADE = "{899950C2-A11F-42AE-B232-38AFD772ED75}"
 COMPONENT = "{AA92B545-ADFA-4FB5-98B9-9BA33565B642}"
 
@@ -43,7 +43,9 @@ def build(exe, output):
                "InstallValidate", "InstallInitialize", "ProcessComponents", "UnpublishFeatures",
                "RemoveShortcuts", "RemoveFiles", "InstallFiles", "CreateShortcuts", "RegisterUser",
                "RegisterProduct", "PublishFeatures", "PublishProduct", "InstallFinalize"}
-    msi.add_data(db, "InstallExecuteSequence", [r for r in sequence.InstallExecuteSequence if r[0] in actions]
+    msi.add_data(db, "InstallExecuteSequence",
+                 [(name, cond, 50 if name == "FindRelatedProducts" else order)
+                  for name, cond, order in sequence.InstallExecuteSequence if name in actions]
                  + [("RemoveExistingProducts", "OLDERPRODUCTS", 1510)])
     msi.add_data(db, "AdminExecuteSequence", sequence.AdminExecuteSequence)
     msi.add_data(db, "AdminUISequence", [r for r in sequence.AdminUISequence if r[2] > 0])
@@ -60,3 +62,4 @@ def build(exe, output):
 
 if __name__ == "__main__":
     build(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+

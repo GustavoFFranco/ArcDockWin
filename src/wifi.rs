@@ -418,7 +418,7 @@ impl WifiPanel {
         }
     }
 
-    /// Cria (ou sobrescreve) o perfil da rede `i` e conecta.
+    /// Cria um perfil novo e conecta, preservando perfis já salvos.
     fn connect_new(&mut self, i: usize, key: Option<&str>) {
         let Some(iface) = self.iface else { return };
         let Some(n) = self.nets.get(i) else { return };
@@ -427,7 +427,7 @@ impl WifiPanel {
         let xml = HSTRING::from(profile_xml(n, auth, enc, key));
         let name: Vec<u16> = n.name.encode_utf16().collect();
         let mut reason = 0u32;
-        let r = unsafe { WlanSetProfile(self.handle, &iface, 0, &xml, PCWSTR::null(), true, None, &mut reason) };
+        let r = unsafe { WlanSetProfile(self.handle, &iface, 0, &xml, PCWSTR::null(), false, None, &mut reason) };
         self.password.clear();
         if r != 0 {
             // Motivos do módulo de segurança: chave inválida (tamanho, caracteres).
@@ -676,3 +676,4 @@ impl PanelContent for WifiPanel {
         true
     }
 }
+

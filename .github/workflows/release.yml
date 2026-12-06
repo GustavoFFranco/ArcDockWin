@@ -27,8 +27,8 @@ jobs:
       - name: Compilar
         run: cargo build --release --locked
 
-      - name: Testar conversão dos ícones
-        run: cargo test --locked icon_theme::tests
+      - name: Executar testes
+        run: cargo test --locked
 
       - name: Disponibilizar executável
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

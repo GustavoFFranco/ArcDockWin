@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
     IDWriteFontCollection, IDWriteTextFormat, IDWriteTextLayout,
 };
@@ -243,6 +244,7 @@ struct Bar {
     bits: *mut u8,
     dwrite: IDWriteFactory,
     text_fmt: IDWriteTextFormat,
+    active_app_fmt: IDWriteTextFormat,
     icon_fmt: IDWriteTextFormat,
     /// Ícones da bandeja (os ocultos ficam na lista, mas fora da barra).
     tray: Vec<TrayEntry>,
@@ -311,11 +313,11 @@ impl Bar {
             let icons = if has(w!("Segoe Fluent Icons")) { w!("Segoe Fluent Icons") } else { w!("Segoe MDL2 Assets") };
             let locale = HSTRING::from(crate::i18n::text_locale());
             let locale_ptr = PCWSTR::from_raw(locale.as_ptr());
-            let format = |family: PCWSTR, size: f32| -> windows::core::Result<IDWriteTextFormat> {
+            let format = |family: PCWSTR, size: f32, weight: DWRITE_FONT_WEIGHT| -> windows::core::Result<IDWriteTextFormat> {
                 let f = dwrite.CreateTextFormat(
                     family,
                     None::<&IDWriteFontCollection>,
-                    DWRITE_FONT_WEIGHT_NORMAL,
+                    weight,
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     size * scale,
@@ -325,16 +327,15 @@ impl Bar {
                 f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                 Ok(f)
             };
-            let text_fmt = format(family, 12.0)?;
-            let icon_fmt = format(icons, 14.0)?;
+            let text_fmt = format(family, 12.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+            let active_app_fmt = format(family, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+            let icon_fmt = format(icons, 14.0, DWRITE_FONT_WEIGHT_NORMAL)?;
             icon_fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
 
             let glass_fx = glass_fx.or_else(|| glass::Glass::new(glass_hwnd, 0.0).ok());
             if let Some(fx) = &glass_fx {
                 fx.resize(w as f32, h as f32);
-                // Sem desfoque: a barra é transparente na área de trabalho e sólida
-                // (cor do app) sobre um app maximizado.
-                fx.set_opacity(0.0);
+                fx.set_opacity(if config::bar_translucent() { 1.0 } else { 0.0 });
             }
 
             Ok(Self {
@@ -351,6 +352,7 @@ impl Bar {
                 bits: bits as *mut u8,
                 dwrite,
                 text_fmt,
+                active_app_fmt,
                 icon_fmt,
                 tray: Vec::new(),
                 items: Vec::new(),
@@ -597,7 +599,7 @@ impl Bar {
                 let label: Vec<u16> = ACTIVE_APP.with_borrow(|name| name.encode_utf16().collect());
                 if !label.is_empty() {
                     let max = 135.0 * s;
-                    if let Some(t) = self.text_layout(&label, &self.text_fmt, max) {
+                    if let Some(t) = self.text_layout(&label, &self.active_app_fmt, max) {
                         let w = Self::text_width(&t).min(max) + 2.0 * pad;
                         items.push(Item { kind: Kind::ActiveApp, l: 0.0, r: w, text: vec![(t, pad, 1.0)] });
                     }
@@ -855,12 +857,16 @@ impl Bar {
                 let [r, g, b] = crate::icon_theme::contrasting_background(rgb, light);
                 [r, g, b, 255]
             },
-            None if (translucent || theme_icons) && light => [241, 247, 252, 186],
-            None if translucent || theme_icons => [17, 34, 47, 197],
+            None if (translucent || theme_icons) && light => [249, 249, 250, 188],
+            None if translucent || theme_icons => [29, 29, 31, 205],
             Some([r, g, b]) => [r, g, b, 255],
             None => [0, 0, 0, 1],
         };
-        let line = if translucent { if light { [46, 69, 84, 58] } else { [201, 220, 234, 46] } } else { tint };
+        let line = if translucent {
+            if light { [0, 0, 0, 34] } else { [255, 255, 255, 35] }
+        } else {
+            tint
+        };
         // Tinta de cada item: pela cor do app ou pelo brilho do wallpaper sob o item.
         let item_light: Vec<bool> = self
             .items
@@ -1208,6 +1214,12 @@ pub fn settings_changed() {
     if !active() {
         return;
     }
+    let opacity = if config::bar_translucent() { 1.0 } else { 0.0 };
+    for_bars(|bar| {
+        if let Some(fx) = &bar.glass_fx {
+            fx.set_opacity(opacity);
+        }
+    });
     update_clock();
     update_stats();
     update_usage();
@@ -1955,3 +1967,4 @@ unsafe extern "system" fn on_window_event(
         update_active_app(hwnd);
     }
 }
+
