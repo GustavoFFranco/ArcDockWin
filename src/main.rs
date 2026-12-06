@@ -1131,17 +1131,18 @@ fn trusted_autostart_path(exe: &std::path::Path) -> bool {
     if len == 0 || len >= system_dir.len() {
         return false;
     }
-    let powershell = std::path::PathBuf::from(String::from_utf16_lossy(&system_dir[..len]))
-        .join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let powershell_dir = std::path::PathBuf::from(String::from_utf16_lossy(&system_dir[..len]))
+        .join(r"WindowsPowerShell\v1.0");
     let source = include_str!("../icons/IconesTahoe.ps1");
     let Some((_, source)) = source.split_once("function Test-TrustedScriptPath") else { return false };
     let Some((function, _)) = source.split_once("function Get-Index") else { return false };
     let script = format!(
         "function Test-TrustedScriptPath{function}\nif (Test-TrustedScriptPath $env:ARCDOCK_AUTOSTART_PATH) {{ exit 0 }} else {{ exit 1 }}"
     );
-    std::process::Command::new(powershell)
+    std::process::Command::new(powershell_dir.join("powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .env("ARCDOCK_AUTOSTART_PATH", exe)
+        .env("PSModulePath", powershell_dir.join("Modules"))
         .creation_flags(0x0800_0000)
         .status()
         .is_ok_and(|status| status.success())
